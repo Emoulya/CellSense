@@ -890,19 +890,11 @@ fun ThermalGradientScaleBar(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(30.dp),
+                .height(16.dp),
         ) {
-            val needleHeight = 12.dp.toPx()
-            val gap = 6.dp.toPx()
-            val barHeight = 12.dp.toPx()
-            val markerX = markerFraction * size.width
-
-            drawRoundRect(
-                color = colors.onSurface,
-                topLeft = Offset(markerX - 1.5.dp.toPx(), 0f),
-                size = Size(3.dp.toPx(), needleHeight),
-                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-            )
+            val barHeight = size.height
+            val markerX = (markerFraction * size.width)
+                .coerceIn(6.dp.toPx(), (size.width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx()))
 
             drawRoundRect(
                 brush = Brush.horizontalGradient(
@@ -911,9 +903,27 @@ fun ThermalGradientScaleBar(
                     0.72f to gradientColors[2],
                     1.0f to gradientColors[3],
                 ),
-                topLeft = Offset(0f, needleHeight + gap),
+                topLeft = Offset.Zero,
                 size = Size(size.width, barHeight),
                 cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f),
+            )
+
+            val casingWidth = 5.dp.toPx()
+            val casingHeight = (barHeight - 4.dp.toPx()).coerceAtLeast(6.dp.toPx())
+            drawRoundRect(
+                color = colors.background.copy(alpha = 0.78f),
+                topLeft = Offset(markerX - casingWidth / 2f, (barHeight - casingHeight) / 2f),
+                size = Size(casingWidth, casingHeight),
+                cornerRadius = CornerRadius(casingWidth / 2f, casingWidth / 2f),
+            )
+
+            val needleWidth = 2.5.dp.toPx()
+            val needleHeight = (barHeight - 6.dp.toPx()).coerceAtLeast(4.dp.toPx())
+            drawRoundRect(
+                color = colors.onSurface,
+                topLeft = Offset(markerX - needleWidth / 2f, (barHeight - needleHeight) / 2f),
+                size = Size(needleWidth, needleHeight),
+                cornerRadius = CornerRadius(needleWidth / 2f, needleWidth / 2f),
             )
         }
 
