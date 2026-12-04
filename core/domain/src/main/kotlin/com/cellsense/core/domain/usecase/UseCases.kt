@@ -1,0 +1,122 @@
+package com.cellsense.core.domain.usecase
+
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.domain.repository.SessionRepository
+import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.UsageRepository
+import com.cellsense.core.model.AppUsageDrain
+import com.cellsense.core.model.BatterySnapshot
+import com.cellsense.core.model.ChargingSession
+import com.cellsense.core.model.DailyScreenUsage
+import com.cellsense.core.model.DischargeSession
+import com.cellsense.core.model.HealthSummary
+import com.cellsense.core.model.HistoryRange
+import com.cellsense.core.model.TelemetrySample
+import com.cellsense.core.model.TimeRange
+import com.cellsense.core.model.UsageSortMode
+import com.cellsense.core.model.UserPreferences
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+
+class ObserveLiveBatteryUseCase @Inject constructor(
+    private val telemetryRepository: BatteryTelemetryRepository,
+) {
+    operator fun invoke(): Flow<BatterySnapshot> = telemetryRepository.liveSnapshot
+}
+
+class ObserveUserPreferencesUseCase @Inject constructor(
+    private val settingsRepository: SettingsRepository,
+) {
+    operator fun invoke(): Flow<UserPreferences> = settingsRepository.userPreferences
+}
+
+class ObserveMetricWindowUseCase @Inject constructor(
+    private val telemetryRepository: BatteryTelemetryRepository,
+) {
+    operator fun invoke(timeRange: TimeRange): Flow<List<TelemetrySample>> =
+        telemetryRepository.observeSamples(timeRange)
+}
+
+data class HistoryFeed(
+    val samples: List<TelemetrySample>,
+    val sessions: List<ChargingSession>,
+)
+
+class ObserveHistoryFeedUseCase @Inject constructor(
+    private val telemetryRepository: BatteryTelemetryRepository,
+    private val sessionRepository: SessionRepository,
+) {
+    operator fun invoke(range: HistoryRange): Flow<HistoryFeed> = combine(
+        telemetryRepository.observeHistorySamples(range),
+        sessionRepository.observeChargingSessions(range),
+    ) { samples, sessions ->
+        HistoryFeed(samples = samples, sessions = sessions)
+    }
+}
+
+class ObserveHealthSummaryUseCase @Inject constructor(
+    private val sessionRepository: SessionRepository,
+) {
+    operator fun invoke(): Flow<HealthSummary> = sessionRepository.observeHealthSummary()
+}
+
+data class DischargeDetailData(
+    val session: DischargeSession?,
+    val samples: List<TelemetrySample>,
+)
+
+class ObserveDischargeDetailUseCase @Inject constructor(
+    private val sessionRepository: SessionRepository,
+    private val telemetryRepository: BatteryTelemetryRepository,
+) {
+    operator fun invoke(sessionId: Long?): Flow<DischargeDetailData> {
+        val sessionFlow = sessionRepository.observeDischargeSession(sessionId)
+        val recentSamplesFlow = telemetryRepository.observeSamples(TimeRange.SIX_HOURS)
+        return combine(sessionFlow, recentSamplesFlow) { session, recent ->
+            val filtered = if (session != null) {
+                recent.filter { it.timestampMs in session.startTimeMs..session.endTimeMs.coerceAtLeast(session.startTimeMs) }
+            } else {
+                emptyList()
+            }
+            DischargeDetailData(
+                session = session,
+                samples = filtered,
+            )
+        }
+    }
+}
+
+data class UsageDashboardFeed(
+    val dailyScreenUsage: List<DailyScreenUsage>,
+    val apps: List<AppUsageDrain>,
+    val hasUsagePermission: Boolean,
+)
+
+class ObserveUsageDashboardUseCase @Inject constructor(
+    private val usageRepository: UsageRepository,
+) {
+    operator fun invoke(sortMode: UsageSortMode): Flow<UsageDashboardFeed> = combine(
+        usageRepository.observeDailyScreenUsage(days = 7),
+        usageRepository.observeAppUsageBreakdown(days = 7),
+    ) { daily, apps ->
+        val sortedApps = when (sortMode) {
+            UsageSortMode.BY_BATTERY -> apps.sortedByDescending { it.measuredMah }
+            UsageSortMode.BY_TIME -> apps.sortedByDescending { it.foregroundMs }
+        }
+        UsageDashboardFeed(
+            dailyScreenUsage = daily,
+            apps = sortedApps,
+            hasUsagePermission = usageRepository.hasUsageAccessPermission(),
+        )
+    }
+}
+
+class ObserveLatestSessionsUseCase @Inject constructor(
+    private val sessionRepository: SessionRepository,
+) {
+    fun latestCharging(): Flow<ChargingSession?> = sessionRepository.observeLatestChargingSession()
+    fun latestDischarge(): Flow<DischargeSession?> = sessionRepository.observeLatestDischargeSession()
+    fun recentDischarges(): Flow<List<DischargeSession>> = sessionRepository.observeRecentCompletedDischarges()
+}

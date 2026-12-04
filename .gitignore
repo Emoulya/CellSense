@@ -24,3 +24,6 @@ captures/
 *.jks
 *.keystore
 !debug.keystore
+
+# Roborazzi comparison diffs
+**/*_compare.png

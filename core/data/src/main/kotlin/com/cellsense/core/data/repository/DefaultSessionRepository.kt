@@ -1,0 +1,127 @@
+package com.cellsense.core.data.repository
+
+import com.cellsense.core.common.di.DefaultDispatcher
+import com.cellsense.core.common.di.IoDispatcher
+import com.cellsense.core.common.math.CoulombHealthCalculator
+import com.cellsense.core.data.mapper.toDomain
+import com.cellsense.core.data.mapper.toEntity
+import com.cellsense.core.database.dao.SessionDao
+import com.cellsense.core.datastore.PreferencesDataSource
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.domain.repository.SessionRepository
+import com.cellsense.core.model.ChargingSession
+import com.cellsense.core.model.DischargeSession
+import com.cellsense.core.model.HealthMeasurement
+import com.cellsense.core.model.HealthSummary
+import com.cellsense.core.model.HistoryRange
+import com.cellsense.core.model.ThermalCondition
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class DefaultSessionRepository @Inject constructor(
+    private val sessionDao: SessionDao,
+    private val preferencesDataSource: PreferencesDataSource,
+    private val telemetryRepository: BatteryTelemetryRepository,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+) : SessionRepository {
+
+    override fun observeLatestChargingSession(): Flow<ChargingSession?> =
+        sessionDao.observeLatestChargingSession().map { it?.toDomain() }
+
+    override fun observeChargingSessions(historyRange: HistoryRange): Flow<List<ChargingSession>> {
+        val sinceMs = System.currentTimeMillis() - historyRange.days * 86_400_000L
+        return sessionDao.observeChargingSessionsSince(sinceMs)
+            .map { list -> list.map { it.toDomain() } }
+    }
+
+    override fun observeLatestDischargeSession(): Flow<DischargeSession?> =
+        sessionDao.observeLatestDischargeSession().map { it?.toDomain() }
+
+    override fun observeDischargeSession(sessionId: Long?): Flow<DischargeSession?> =
+        if (sessionId != null) {
+            sessionDao.observeDischargeSessionById(sessionId).map { it?.toDomain() }
+        } else {
+            sessionDao.observeLatestDischargeSession().map { it?.toDomain() }
+        }
+
+    override fun observeRecentCompletedDischarges(): Flow<List<DischargeSession>> =
+        sessionDao.observeRecentCompletedDischargeSessions().map { list -> list.map { it.toDomain() } }
+
+    override fun observeHealthSummary(): Flow<HealthSummary> = combine(
+        sessionDao.observeHealthMeasurements(),
+        sessionDao.observeChargingSessionsSince(0L),
+        preferencesDataSource.userPreferences,
+        telemetryRepository.liveSnapshot,
+    ) { measurementEntities, chargingEntities, prefs, snapshot ->
+        val measurements = measurementEntities.map { it.toDomain() }
+        val designCap = prefs.calibration.effectiveDesignCapacityMah
+        val (estCap, healthPct) = CoulombHealthCalculator.aggregateHealth(
+            measurements = measurements,
+            designCapacityMah = designCap,
+            instantChargeCounterUah = snapshot.chargeCounterUah,
+            currentLevelPct = snapshot.levelPercent,
+        )
+
+        val validCount = measurements.count { it.deltaSocPct >= CoulombHealthCalculator.MIN_VALID_DELTA_SOC }
+        val lastMeasurement = measurements.lastOrNull()
+        val localAccumulatedCycles = (chargingEntities.sumOf {
+            maxOf(it.integratedMah, (it.endChargeCounterUah - it.startChargeCounterUah).coerceAtLeast(0L) / 1_000.0)
+        } / designCap.coerceAtLeast(1)).roundToInt()
+
+        val cycleCount = snapshot.hardwareCycleCount?.takeIf { it >= 0 } ?: localAccumulatedCycles
+
+        HealthSummary(
+            estimatedCapacityMah = estCap,
+            designCapacityMah = designCap,
+            healthPercent = healthPct,
+            tier = CoulombHealthCalculator.classifyHealthTier(healthPct, validCount),
+            chargeCycles = cycleCount,
+            measuredAtPct = lastMeasurement?.measuredAtPct ?: snapshot.levelPercent,
+            lastMeasuredTimeMs = lastMeasurement?.timestampMs,
+            validSessionCount = validCount,
+            reportedCondition = snapshot.healthCondition,
+            historyTrend = measurements,
+        )
+    }.flowOn(defaultDispatcher)
+
+    override suspend fun getOngoingChargingSession(): ChargingSession? = withContext(ioDispatcher) {
+        sessionDao.getOngoingChargingSession()?.toDomain()
+    }
+
+    override suspend fun saveChargingSession(session: ChargingSession): Long = withContext(ioDispatcher) {
+        val entity = session.toEntity()
+        if (session.id == 0L) {
+            sessionDao.insertChargingSession(entity)
+        } else {
+            sessionDao.updateChargingSession(entity)
+            session.id
+        }
+    }
+
+    override suspend fun getOngoingDischargeSession(): DischargeSession? = withContext(ioDispatcher) {
+        sessionDao.getOngoingDischargeSession()?.toDomain()
+    }
+
+    override suspend fun saveDischargeSession(session: DischargeSession): Long = withContext(ioDispatcher) {
+        val entity = session.toEntity()
+        if (session.id == 0L) {
+            sessionDao.insertDischargeSession(entity)
+        } else {
+            sessionDao.updateDischargeSession(entity)
+            session.id
+        }
+    }
+
+    override suspend fun saveHealthMeasurement(measurement: HealthMeasurement): Long = withContext(ioDispatcher) {
+        sessionDao.insertHealthMeasurement(measurement.toEntity())
+    }
+}

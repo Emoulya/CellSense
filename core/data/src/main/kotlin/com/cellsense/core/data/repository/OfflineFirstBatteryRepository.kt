@@ -1,0 +1,122 @@
+package com.cellsense.core.data.repository
+
+import com.cellsense.core.common.di.ApplicationScope
+import com.cellsense.core.common.di.DefaultDispatcher
+import com.cellsense.core.common.di.IoDispatcher
+import com.cellsense.core.common.math.LttbDownsampler
+import com.cellsense.core.data.mapper.toDomain
+import com.cellsense.core.data.mapper.toEntity
+import com.cellsense.core.database.dao.TelemetryDao
+import com.cellsense.core.domain.repository.BatteryHardwareSource
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.model.BatterySnapshot
+import com.cellsense.core.model.HistoryRange
+import com.cellsense.core.model.MetricStatistics
+import com.cellsense.core.model.TelemetrySample
+import com.cellsense.core.model.TimeRange
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class OfflineFirstBatteryRepository @Inject constructor(
+    private val hardwareSource: BatteryHardwareSource,
+    private val telemetryDao: TelemetryDao,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    @ApplicationScope applicationScope: CoroutineScope,
+) : BatteryTelemetryRepository {
+
+    private val samplingIntervalMs = MutableStateFlow(1_000L)
+
+    override val liveSnapshot: Flow<BatterySnapshot> = hardwareSource
+        .observeLiveSnapshots(samplingIntervalMs)
+        .shareIn(
+            scope = applicationScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            replay = 1,
+        )
+
+    override fun observeSamples(timeRange: TimeRange): Flow<List<TelemetrySample>> {
+        val sinceMs = System.currentTimeMillis() - timeRange.durationMs
+        return telemetryDao.observeSamplesSince(sinceMs = sinceMs, maxTier = 1)
+            .map { entities ->
+                val domain = entities.map { it.toDomain() }
+                LttbDownsampler.downsample(
+                    items = domain,
+                    threshold = 180,
+                    xSelector = { it.timestampMs.toDouble() },
+                    ySelector = { it.voltageMv.toDouble() },
+                )
+            }
+            .flowOn(defaultDispatcher)
+    }
+
+    override fun observeHistorySamples(historyRange: HistoryRange): Flow<List<TelemetrySample>> {
+        val windowMs = historyRange.days * 86_400_000L
+        val sinceMs = System.currentTimeMillis() - windowMs
+        return telemetryDao.observeSamplesSince(sinceMs = sinceMs, maxTier = 2)
+            .map { entities ->
+                val domain = entities.map { it.toDomain() }
+                LttbDownsampler.downsample(
+                    items = domain,
+                    threshold = 220,
+                    xSelector = { it.timestampMs.toDouble() },
+                    ySelector = { it.timestampMs.toDouble() },
+                )
+            }
+            .flowOn(defaultDispatcher)
+    }
+
+    override fun observeSamplesBetween(startMs: Long, endMs: Long): Flow<List<TelemetrySample>> =
+        telemetryDao.observeSamplesInRange(startMs, endMs)
+            .map { entities ->
+                val domain = entities.map { it.toDomain() }
+                LttbDownsampler.downsample(
+                    items = domain,
+                    threshold = 180,
+                    xSelector = { it.timestampMs.toDouble() },
+                    ySelector = { it.levelPercent.toDouble() },
+                )
+            }
+            .flowOn(defaultDispatcher)
+
+    override suspend fun persistSamples(samples: List<TelemetrySample>) {
+        if (samples.isEmpty()) return
+        withContext(ioDispatcher) {
+            telemetryDao.insertSamples(samples.map { it.toEntity() })
+        }
+    }
+
+    override suspend fun computeStatistics(
+        samples: List<TelemetrySample>,
+        valueSelector: (TelemetrySample) -> Double,
+    ): MetricStatistics = withContext(defaultDispatcher) {
+        if (samples.isEmpty()) {
+            return@withContext MetricStatistics(0.0, 0.0, 0.0, 0)
+        }
+        var sum = 0.0
+        var minVal = Double.POSITIVE_INFINITY
+        var maxVal = Double.NEGATIVE_INFINITY
+        samples.forEach { sample ->
+            val v = valueSelector(sample)
+            sum += v
+            if (v < minVal) minVal = v
+            if (v > maxVal) maxVal = v
+        }
+        MetricStatistics(
+            average = sum / samples.size,
+            minimum = minVal,
+            maximum = maxVal,
+            sampleCount = samples.size,
+        )
+    }
+}
