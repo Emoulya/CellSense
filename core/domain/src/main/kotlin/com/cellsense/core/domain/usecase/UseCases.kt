@@ -15,8 +15,11 @@ import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TimeRange
 import com.cellsense.core.model.UsageSortMode
 import com.cellsense.core.model.UserPreferences
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -71,19 +74,25 @@ class ObserveDischargeDetailUseCase @Inject constructor(
     private val sessionRepository: SessionRepository,
     private val telemetryRepository: BatteryTelemetryRepository,
 ) {
+    @OptIn(ExperimentalCoroutinesApi::class)
     operator fun invoke(sessionId: Long?): Flow<DischargeDetailData> {
-        val sessionFlow = sessionRepository.observeDischargeSession(sessionId)
-        val recentSamplesFlow = telemetryRepository.observeSamples(TimeRange.SIX_HOURS)
-        return combine(sessionFlow, recentSamplesFlow) { session, recent ->
-            val filtered = if (session != null) {
-                recent.filter { it.timestampMs in session.startTimeMs..session.endTimeMs.coerceAtLeast(session.startTimeMs) }
+        return sessionRepository.observeDischargeSession(sessionId).flatMapLatest { session ->
+            if (session == null) {
+                flowOf(DischargeDetailData(session = null, samples = emptyList()))
             } else {
-                emptyList()
+                val endBound = if (session.isOngoing) {
+                    Long.MAX_VALUE
+                } else {
+                    maxOf(session.endTimeMs, session.startTimeMs + 1_000L)
+                }
+                telemetryRepository.observeSamplesBetween(session.startTimeMs, endBound)
+                    .map { samples ->
+                        DischargeDetailData(
+                            session = session,
+                            samples = samples,
+                        )
+                    }
             }
-            DischargeDetailData(
-                session = session,
-                samples = filtered,
-            )
         }
     }
 }
