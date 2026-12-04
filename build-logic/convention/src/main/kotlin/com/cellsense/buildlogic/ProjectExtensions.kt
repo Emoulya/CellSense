@@ -40,6 +40,7 @@ internal fun Project.configureKotlinAndroid(
             jvmTarget.set(JvmTarget.JVM_21)
             freeCompilerArgs.addAll(
                 "-Xexplicit-backing-fields",
+                "-Xannotation-default-target=param-property",
                 "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
             )
         }
