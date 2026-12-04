@@ -1,0 +1,26 @@
+# CellSense Git Ignore
+# Exclude local agent tooling and planning docs per repository policy
+.agents/
+AGENTS.md
+
+# Local environment & IDE
+local.properties
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+
+# Gradle & Build outputs
+.gradle/
+build/
+*/build/
+**/build/
+.kotlin/
+captures/
+*.hprof
+.cxx/
+
+# Keystores & secrets
+*.jks
+*.keystore
+!debug.keystore
