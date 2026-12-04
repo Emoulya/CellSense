@@ -1,6 +1,8 @@
 import com.cellsense.buildlogic.libs
+import io.github.takahirom.roborazzi.RoborazziExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.dependencies
 
 class AndroidFeatureConventionPlugin : Plugin<Project> {
@@ -12,6 +14,10 @@ class AndroidFeatureConventionPlugin : Plugin<Project> {
                 apply("cellsense.android.hilt")
                 apply("org.jetbrains.kotlin.plugin.serialization")
                 apply("io.github.takahirom.roborazzi")
+            }
+
+            extensions.configure<RoborazziExtension> {
+                outputDir.set(file("src/test/snapshots"))
             }
 
             dependencies {

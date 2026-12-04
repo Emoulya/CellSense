@@ -1,0 +1,210 @@
+<resources>
+    <!-- Navigasi & Aplikasi -->
+    <string name="app_title">CellSense</string>
+    <string name="nav_home">Beranda</string>
+    <string name="nav_history">Riwayat</string>
+    <string name="nav_usage">Penggunaan</string>
+    <string name="nav_settings">Pengaturan</string>
+    <string name="cd_back_home">Kembali ke Beranda</string>
+    <string name="cd_open_settings">Buka Pengaturan</string>
+    <string name="cd_open_temperature">Buka detail Suhu</string>
+    <string name="cd_open_voltage">Buka detail Tegangan</string>
+    <string name="cd_open_current">Buka detail Arus Listrik</string>
+    <string name="cd_open_wattage">Buka detail Daya</string>
+    <string name="cd_open_discharge">Buka detail Pengosongan</string>
+    <string name="cd_open_health">Buka detail Kesehatan Baterai</string>
+
+    <!-- Beranda -->
+    <string name="home_charging_full_in">Mengisi daya · penuh dalam %1$s</string>
+    <string name="home_charging_active">Mengisi daya · menghitung estimasi</string>
+    <string name="home_full_charged">Penuh · terhubung ke daya</string>
+    <string name="home_discharging_left">Mengosongkan · ~%1$s tersisa</string>
+    <string name="home_discharging_active">Mengosongkan · mengkalibrasi laju</string>
+    <string name="home_not_charging">Terpasang · tidak mengisi daya</string>
+    <string name="home_live_metrics">Metrik listrik langsung</string>
+    <string name="home_real_time_badge">REAL-TIME</string>
+    <string name="metric_voltage">Tegangan</string>
+    <string name="metric_cell_voltage">Tegangan sel</string>
+    <string name="metric_current">Arus</string>
+    <string name="metric_input_current">Arus masuk</string>
+    <string name="metric_output_current">Arus keluar</string>
+    <string name="metric_power">Daya</string>
+    <string name="metric_live_power">Daya langsung</string>
+    <string name="metric_live_draw">Beban langsung</string>
+    <string name="home_charging_speed">Kecepatan pengisian</string>
+    <string name="home_current_charge_rate">Laju pengisian saat ini</string>
+    <string name="home_discharge_rate">Laju pengosongan</string>
+    <string name="home_current_drain_rate">Laju konsumsi saat ini</string>
+    <string name="rate_per_min">%% per mnt</string>
+    <string name="rate_per_hr">%% per jam</string>
+    <string name="speed_fast">Cepat</string>
+    <string name="speed_normal">Normal</string>
+    <string name="speed_slow">Lambat</string>
+    <string name="drain_steady">Stabil</string>
+    <string name="drain_moderate">Sedang</string>
+    <string name="drain_heavy">Tinggi</string>
+    <string name="home_estimated_life">Estimasi daya tahan</string>
+    <string name="home_screen_on_est">Layar aktif · %1$s</string>
+    <string name="home_based_on_usage">Berdasarkan pemakaian</string>
+    <string name="home_battery_health">Kesehatan baterai</string>
+    <string name="home_capacity_pair">%1$s / %2$s</string>
+    <string name="home_charging_power_by_level">Daya pengisian per level</string>
+    <string name="home_discharge_power_by_level">Daya pengosongan per level</string>
+    <string name="home_charging_profile">Profil pengisian</string>
+    <string name="home_discharge_profile">Profil pengosongan</string>
+    <string name="home_legend_charging_speed">Kecepatan isi</string>
+    <string name="home_legend_drain_rate">Laju konsumsi</string>
+    <string name="home_legend_temperature">Suhu</string>
+    <string name="stage_fast">Cepat</string>
+    <string name="stage_taper">Taper</string>
+    <string name="stage_trickle">Trickle</string>
+    <string name="stage_active">Aktif</string>
+    <string name="stage_mixed">Campuran</string>
+    <string name="stage_standby">Siaga</string>
+    <string name="home_peak_power_footer">Puncak %1$s pada %2$d%%</string>
+    <string name="home_avg_power_footer">Rata-rata %1$s · Layar aktif %2$s</string>
+    <string name="home_charging_profile_sub">Puncak sekitar %1$s pada %2$d%%</string>
+    <string name="home_discharge_profile_sub">Stabil di sekitar %1$s pada beban saat ini</string>
+    <string name="home_charging_footer">Mulai %1$s · %2$s · rata-rata %3$s</string>
+    <string name="home_discharge_footer">Dicabut %1$s · %2$s · %3$d%%</string>
+    <string name="home_collecting_samples">Mengumpulkan sampel untuk kurva sesi</string>
+    <string name="now_label">Kini</string>
+
+    <!-- Statistik Umum -->
+    <string name="stat_average">Rata-rata</string>
+    <string name="stat_minimum">Minimum</string>
+    <string name="stat_maximum">Maksimum</string>
+    <string name="range_1m">1m</string>
+    <string name="range_10m">10m</string>
+    <string name="range_1h">1j</string>
+    <string name="range_6h">6j</string>
+
+    <!-- Detail Tegangan -->
+    <string name="voltage_title">Tegangan</string>
+    <string name="voltage_cell_row">Tegangan Sel</string>
+    <string name="voltage_edu_body">Tegangan baterai meningkat saat sel terisi. Sel litium yang sehat berada di sekitar 3,7 V saat istirahat dan naik menuju 4,2 hingga 4,4 V saat penuh. Penurunan tajam saat pengisian dapat menandakan penuaan sel atau kabel/adaptor yang lemah.</string>
+
+    <!-- Detail Arus Listrik -->
+    <string name="current_title">Arus Listrik</string>
+    <string name="current_mode_charging">Mengisi</string>
+    <string name="current_mode_discharging">Mengosongkan</string>
+    <string name="current_legend">Arus Listrik</string>
+
+    <!-- Detail Daya -->
+    <string name="wattage_title">Daya (Watt)</string>
+    <string name="wattage_edu_body">Daya adalah hasil kali tegangan dan arus—kecepatan energi aktual yang masuk atau keluar dari sel baterai. Daya pengisian biasanya paling tinggi saat persentase rendah dan melambat mendekati penuh untuk melindungi sel.</string>
+    <string name="wattage_faq_title">Mengapa Lebih Rendah dari USB Meter?</string>
+    <string name="wattage_faq_body">USB meter mengukur daya yang keluar dari adaptor. Layar ini mengukur daya bersih yang masuk ke baterai. Di antaranya, ponsel menurunkan tegangan dengan rugi panas sekitar 10–15% serta menyuplai layar dan SoC langsung dari sumber yang sama. Keduanya akurat.</string>
+
+    <!-- Detail Suhu -->
+    <string name="temperature_title">Suhu</string>
+    <string name="temp_safe_within">Dalam rentang aman</string>
+    <string name="temp_safe_cool">Dingin · kecepatan pengisian dapat melambat</string>
+    <string name="temp_safe_warm">Hangat · potensi pembatasan termal</string>
+    <string name="temp_safe_overheat">Terlalu panas · hindari beban berat atau fast charging</string>
+    <string name="temp_condition">Kondisi</string>
+    <string name="temp_condition_good">Normal</string>
+    <string name="temp_condition_cold">Dingin</string>
+    <string name="temp_condition_overheat">Panas Berlebih</string>
+    <string name="temp_condition_over_voltage">Tegangan Berlebih</string>
+    <string name="temp_condition_dead">Rusak</string>
+    <string name="temp_condition_failure">Gangguan Perangkat Keras</string>
+    <string name="temp_condition_unknown">Tidak Diketahui</string>
+    <string name="temp_safe_range">Rentang aman</string>
+    <string name="temp_technology">Teknologi</string>
+    <string name="temp_edu_body">Panas adalah pemicu utama penuaan baterai. Pengisian paling efisien dan aman berada di kisaran 15 hingga 35 °C. Suhu tinggi berkepanjangan mempercepat degradasi sel dan memperpendek umur baterai.</string>
+
+    <!-- Detail Pengosongan -->
+    <string name="discharge_title">Pengosongan</string>
+    <string name="discharge_used">Terpakai</string>
+    <string name="discharge_drain_rate">Laju konsumsi</string>
+    <string name="discharge_max_temp">Suhu maksimum</string>
+    <string name="discharge_avg_temp">Suhu rata-rata</string>
+    <string name="discharge_screen_on">Layar Aktif</string>
+    <string name="discharge_screen_off">Layar Mati</string>
+    <string name="discharge_battery_level">Level Baterai</string>
+    <string name="discharge_no_session">Cabut pengisi daya untuk mulai merekam telemetri pengosongan</string>
+
+    <!-- Detail Kesehatan -->
+    <string name="health_title">Kesehatan</string>
+    <string name="health_good">Baik</string>
+    <string name="health_fair">Cukup</string>
+    <string name="health_poor">Menurun</string>
+    <string name="health_calibrating">Mengkalibrasi</string>
+    <string name="health_banner_sessions">Estimasi Coulomb-counter lokal dari %1$d sesi pengisian valid di perangkat ini</string>
+    <string name="health_banner_initial">Estimasi awal dari charge counter fuel gauge; selesaikan siklus pengisian penuh untuk presisi lebih tinggi</string>
+    <string name="health_estimated_cap">Kapasitas terestimasi</string>
+    <string name="health_design_cap">Kapasitas desain</string>
+    <string name="health_charge_cycles">Siklus pengisian</string>
+    <string name="health_measured_at">Diukur pada</string>
+    <string name="health_last_measured">Terakhir diukur</string>
+    <string name="health_reported_status">Status dilaporkan</string>
+    <string name="health_calibration_note">Isi daya hingga 100% untuk hasil paling akurat. Di bawah pengisian penuh, kapasitas diestimasi dari charge counter dan selisih persentase.</string>
+    <string name="health_over_time_title">Kesehatan Baterai dari Waktu ke Waktu</string>
+    <string name="health_over_time_body">Riwayat kesehatan baterai terkumpul secara lokal seiring pemakaian. Tren degradasi yang jelas membutuhkan data selama beberapa minggu.</string>
+    <string name="health_edu_body">Kesehatan mencerminkan kapasitas yang masih dapat ditampung baterai dibanding saat baru. Nilainya turun bertahap seiring siklus pengisian dan lebih cepat bila sering terpapar panas.</string>
+    <string name="health_faq_title">Mengapa Kesehatan Baterai Di Bawah 100%?</string>
+    <string name="health_faq_body">Setiap baterai litium kehilangan sedikit kapasitas di tiap siklus pengisian, dan lebih cepat saat panas atau terlalu lama berada di 100%. Turun ke kisaran 80-an setelah 1–2 tahun pemakaian adalah hal wajar.</string>
+    <string name="not_available">—</string>
+
+    <!-- Riwayat -->
+    <string name="history_title">Riwayat</string>
+    <string name="history_7_days">7 hari</string>
+    <string name="history_1_month">1 bulan</string>
+    <string name="history_metric_level">Level</string>
+    <string name="history_metric_power">Daya</string>
+    <string name="history_metric_temp">Suhu</string>
+    <string name="history_amber_caption">Pita kuning menandai pengisian</string>
+    <string name="history_charges">Pengisian</string>
+    <string name="history_sessions_unit">%1$d sesi</string>
+    <string name="history_avg_power">Rata-rata daya</string>
+    <string name="history_avg_temp">Rata-rata suhu</string>
+    <string name="history_charging_sessions">Sesi pengisian</string>
+    <string name="history_session_meta">%1$s · rata-rata %2$s</string>
+    <string name="history_no_sessions">Belum ada sesi pengisian yang terekam pada rentang ini</string>
+
+    <!-- Penggunaan -->
+    <string name="usage_title">Penggunaan</string>
+    <string name="usage_daily_avg">Rata-rata harian, 7 hari terakhir</string>
+    <string name="usage_screen_on_time">Waktu layar aktif</string>
+    <string name="usage_today">Hari ini</string>
+    <string name="usage_app_breakdown">Rincian aplikasi</string>
+    <string name="usage_sort_battery">Berdasarkan baterai</string>
+    <string name="usage_sort_time">Berdasarkan waktu</string>
+    <string name="usage_show_all_apps">Tampilkan semua aplikasi</string>
+    <string name="usage_show_less">Tampilkan aplikasi teratas</string>
+    <string name="usage_permission_title">Berikan Akses Penggunaan untuk Atribusi Aplikasi</string>
+    <string name="usage_permission_body">CellSense mencocokkan jendela foreground aplikasi dengan arus fuel gauge secara lokal tanpa mengirim data ke mana pun.</string>
+    <string name="usage_grant_access">Berikan Akses</string>
+    <string name="usage_system_background">Sistem &amp; Latar Belakang</string>
+    <string name="usage_no_apps">Konsumsi aplikasi foreground terkumpul saat Anda menggunakan perangkat</string>
+
+    <!-- Pengaturan -->
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_language">Bahasa aplikasi</string>
+    <string name="settings_language_caption">Mengubah label dan teks status di seluruh layar.</string>
+    <string name="settings_lang_id">Bahasa Indonesia</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_temp_unit">Satuan suhu</string>
+    <string name="settings_temp_caption">Berlaku untuk suhu baterai di Beranda, Riwayat, dan detail.</string>
+    <string name="settings_unit_c">°C</string>
+    <string name="settings_unit_f">°F</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_theme_caption">Mengikuti tampilan perangkat saat diatur ke Sistem.</string>
+    <string name="settings_theme_system">Sistem</string>
+    <string name="settings_theme_dark">Gelap</string>
+    <string name="settings_theme_light">Terang</string>
+    <string name="settings_monitor_title">Pemantauan telemetri latar belakang</string>
+    <string name="settings_monitor_caption">Menjalankan pemantau hemat daya berbasis event untuk merekam kurva pengisian, sesi, dan riwayat layar aktif.</string>
+    <string name="settings_calibration_section">Kalibrasi Perangkat Keras</string>
+    <string name="settings_design_capacity">Kapasitas desain (mAh)</string>
+    <string name="settings_design_capacity_caption">Dipakai sebagai acuan 100% untuk perhitungan kesehatan baterai dan siklus.</string>
+    <string name="settings_dual_cell">Pengali arus dual-cell</string>
+    <string name="settings_dual_cell_caption">Atur ke 2x jika perangkat memakai arsitektur dual-cell dan melaporkan separuh arus.</string>
+    <string name="settings_current_scale">Skala satuan arus</string>
+    <string name="settings_current_scale_caption">Deteksi otomatis quirk HAL µA vs mA; ubah manual jika pembacaan meleset 1000x.</string>
+    <string name="settings_scale_auto">Otomatis</string>
+    <string name="settings_scale_ua">µA</string>
+    <string name="settings_scale_ma">mA</string>
+    <string name="settings_version_footer">CellSense · Versi %1$s</string>
+</resources>

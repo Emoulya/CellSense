@@ -7,3 +7,7 @@ plugins {
 android {
     namespace = "com.cellsense.core.designsystem"
 }
+
+roborazzi {
+    outputDir.set(file("src/test/snapshots"))
+}

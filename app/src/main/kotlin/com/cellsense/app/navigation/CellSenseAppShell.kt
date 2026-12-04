@@ -1,0 +1,253 @@
+package com.cellsense.app.navigation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Battery5Bar
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Battery5Bar
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import com.cellsense.core.designsystem.theme.CellSenseTheme
+import com.cellsense.core.ui.R as UiR
+
+private enum class TopLevelTab(
+    val route: CellSenseNavKey,
+    val labelRes: Int,
+) {
+    HOME(HomeRoute, UiR.string.nav_home),
+    HISTORY(HistoryRoute, UiR.string.nav_history),
+    USAGE(UsageRoute, UiR.string.nav_usage),
+    SETTINGS(SettingsRoute, UiR.string.nav_settings),
+}
+
+@Composable
+fun CellSenseAppShell(
+    isCharging: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val backStack = rememberNavBackStack(HomeRoute)
+    val currentKey = backStack.lastOrNull()
+    val isTopLevel = currentKey in setOf(HomeRoute, HistoryRoute, UsageRoute, SettingsRoute)
+    val colors = CellSenseTheme.colors
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = colors.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            if (isTopLevel) {
+                CellSenseBottomNavBar(
+                    selectedRoute = currentKey as? CellSenseNavKey ?: HomeRoute,
+                    isCharging = isCharging,
+                    onTabSelected = { target ->
+                        if (currentKey != target) {
+                            while (backStack.size > 1) {
+                                backStack.removeAt(backStack.lastIndex)
+                            }
+                            if (target != HomeRoute) {
+                                backStack.add(target)
+                            }
+                        }
+                    },
+                )
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            NavDisplay(
+                modifier = Modifier.widthIn(max = 520.dp).fillMaxSize(),
+                backStack = backStack,
+                onBack = {
+                    if (backStack.size > 1) {
+                        backStack.removeAt(backStack.lastIndex)
+                    }
+                },
+                entryDecorators = listOf(
+                    rememberSaveableStateHolderNavEntryDecorator(),
+                    rememberViewModelStoreNavEntryDecorator(),
+                ),
+                entryProvider = entryProvider {
+                    entry<HomeRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.app_title))
+                    }
+                    entry<HistoryRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.history_title))
+                    }
+                    entry<UsageRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.usage_title))
+                    }
+                    entry<SettingsRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.settings_title))
+                    }
+                    entry<VoltageRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.voltage_title))
+                    }
+                    entry<CurrentRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.current_title))
+                    }
+                    entry<WattageRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.wattage_title))
+                    }
+                    entry<TemperatureRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.temperature_title))
+                    }
+                    entry<DischargeRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.discharge_title))
+                    }
+                    entry<HealthRoute> {
+                        PlaceholderRouteScreen(title = stringResource(UiR.string.health_title))
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CellSenseBottomNavBar(
+    selectedRoute: CellSenseNavKey,
+    isCharging: Boolean,
+    onTabSelected: (CellSenseNavKey) -> Unit,
+) {
+    val colors = CellSenseTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surface)
+            .navigationBarsPadding(),
+    ) {
+        HorizontalDivider(thickness = 1.dp, color = colors.outline)
+        Row(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .align(Alignment.CenterHorizontally)
+                .fillMaxWidth()
+                .height(80.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TopLevelTab.entries.forEach { tab ->
+                val isSelected = selectedRoute == tab.route
+                val pillColor = if (tab == TopLevelTab.HOME && !isCharging) {
+                    colors.discharge
+                } else {
+                    colors.chargeFill
+                }
+                val activeIconTint = if (tab == TopLevelTab.HOME && !isCharging) {
+                    colors.onDischarge
+                } else {
+                    colors.onCharge
+                }
+                val icon: ImageVector = when (tab) {
+                    TopLevelTab.HOME -> when {
+                        isSelected && isCharging -> Icons.Filled.BatteryChargingFull
+                        isSelected && !isCharging -> Icons.Filled.Battery5Bar
+                        !isSelected && isCharging -> Icons.Outlined.BatteryChargingFull
+                        else -> Icons.Outlined.Battery5Bar
+                    }
+                    TopLevelTab.HISTORY -> if (isSelected) Icons.AutoMirrored.Filled.ShowChart else Icons.AutoMirrored.Outlined.ShowChart
+                    TopLevelTab.USAGE -> if (isSelected) Icons.Filled.BarChart else Icons.Outlined.BarChart
+                    TopLevelTab.SETTINGS -> if (isSelected) Icons.Filled.Settings else Icons.Outlined.Settings
+                }
+                val interactionSource = remember { MutableInteractionSource() }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onTabSelected(tab.route) },
+                        )
+                        .semantics { selected = isSelected },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(32.dp)
+                            .clip(CellSenseTheme.shapes.chip)
+                            .background(if (isSelected) pillColor else androidx.compose.ui.graphics.Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (isSelected) activeIconTint else colors.onSurfaceMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        style = if (isSelected) CellSenseTheme.typography.labelStrong else CellSenseTheme.typography.label,
+                        color = if (isSelected) colors.onSurface else colors.onSurfaceMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaceholderRouteScreen(title: String) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = title,
+            style = CellSenseTheme.typography.screenTitle,
+            color = CellSenseTheme.colors.onSurface,
+        )
+    }
+}

@@ -1,0 +1,210 @@
+<resources>
+    <!-- Navigation & App -->
+    <string name="app_title">CellSense</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_history">History</string>
+    <string name="nav_usage">Usage</string>
+    <string name="nav_settings">Settings</string>
+    <string name="cd_back_home">Back to Home</string>
+    <string name="cd_open_settings">Open Settings</string>
+    <string name="cd_open_temperature">Open Temperature details</string>
+    <string name="cd_open_voltage">Open Voltage details</string>
+    <string name="cd_open_current">Open Electric Current details</string>
+    <string name="cd_open_wattage">Open Wattage details</string>
+    <string name="cd_open_discharge">Open Discharge details</string>
+    <string name="cd_open_health">Open Health details</string>
+
+    <!-- Home -->
+    <string name="home_charging_full_in">Charging · full in %1$s</string>
+    <string name="home_charging_active">Charging · estimating time</string>
+    <string name="home_full_charged">Full · connected to power</string>
+    <string name="home_discharging_left">Discharging · ~%1$s left</string>
+    <string name="home_discharging_active">Discharging · calibrating rate</string>
+    <string name="home_not_charging">Plugged · not charging</string>
+    <string name="home_live_metrics">Live electrical metrics</string>
+    <string name="home_real_time_badge">REAL-TIME</string>
+    <string name="metric_voltage">Voltage</string>
+    <string name="metric_cell_voltage">Cell voltage</string>
+    <string name="metric_current">Current</string>
+    <string name="metric_input_current">Input current</string>
+    <string name="metric_output_current">Output current</string>
+    <string name="metric_power">Power</string>
+    <string name="metric_live_power">Live power</string>
+    <string name="metric_live_draw">Live draw</string>
+    <string name="home_charging_speed">Charging speed</string>
+    <string name="home_current_charge_rate">Current charge rate</string>
+    <string name="home_discharge_rate">Discharge rate</string>
+    <string name="home_current_drain_rate">Current drain rate</string>
+    <string name="rate_per_min">%% per min</string>
+    <string name="rate_per_hr">%% per hr</string>
+    <string name="speed_fast">Fast</string>
+    <string name="speed_normal">Normal</string>
+    <string name="speed_slow">Slow</string>
+    <string name="drain_steady">Steady</string>
+    <string name="drain_moderate">Moderate</string>
+    <string name="drain_heavy">Heavy</string>
+    <string name="home_estimated_life">Estimated battery life</string>
+    <string name="home_screen_on_est">Screen on · %1$s</string>
+    <string name="home_based_on_usage">Based on usage</string>
+    <string name="home_battery_health">Battery health</string>
+    <string name="home_capacity_pair">%1$s / %2$s</string>
+    <string name="home_charging_power_by_level">Charging power by level</string>
+    <string name="home_discharge_power_by_level">Discharge power by level</string>
+    <string name="home_charging_profile">Charging profile</string>
+    <string name="home_discharge_profile">Discharge profile</string>
+    <string name="home_legend_charging_speed">Charging speed</string>
+    <string name="home_legend_drain_rate">Drain rate</string>
+    <string name="home_legend_temperature">Temperature</string>
+    <string name="stage_fast">Fast</string>
+    <string name="stage_taper">Taper</string>
+    <string name="stage_trickle">Trickle</string>
+    <string name="stage_active">Active</string>
+    <string name="stage_mixed">Mixed</string>
+    <string name="stage_standby">Standby</string>
+    <string name="home_peak_power_footer">Peak %1$s at %2$d%%</string>
+    <string name="home_avg_power_footer">Avg %1$s · Screen-on %2$s</string>
+    <string name="home_charging_profile_sub">Peaks around %1$s at %2$d%% charge</string>
+    <string name="home_discharge_profile_sub">Stays around %1$s under current load</string>
+    <string name="home_charging_footer">Started %1$s · %2$s · avg %3$s</string>
+    <string name="home_discharge_footer">Unplugged %1$s · %2$s · %3$d%%</string>
+    <string name="home_collecting_samples">Collecting samples for session curve</string>
+    <string name="now_label">Now</string>
+
+    <!-- Common Stats -->
+    <string name="stat_average">Average</string>
+    <string name="stat_minimum">Minimum</string>
+    <string name="stat_maximum">Maximum</string>
+    <string name="range_1m">1m</string>
+    <string name="range_10m">10m</string>
+    <string name="range_1h">1h</string>
+    <string name="range_6h">6h</string>
+
+    <!-- Voltage Detail -->
+    <string name="voltage_title">Voltage</string>
+    <string name="voltage_cell_row">Cell Voltage</string>
+    <string name="voltage_edu_body">Battery voltage rises as the cell fills. A healthy lithium cell rests near 3.7 V and climbs toward 4.2 to 4.4 V when full. Large dips during load or charging can indicate an aging cell or a weak cable or charger.</string>
+
+    <!-- Electric Current Detail -->
+    <string name="current_title">Electric Current</string>
+    <string name="current_mode_charging">Charging</string>
+    <string name="current_mode_discharging">Discharging</string>
+    <string name="current_legend">Electric Current</string>
+
+    <!-- Wattage Detail -->
+    <string name="wattage_title">Wattage</string>
+    <string name="wattage_edu_body">Power is voltage multiplied by current—the actual rate of energy entering or leaving the battery cell. Charging power is usually highest at low charge levels and tapers off as the battery nears full to protect the cell.</string>
+    <string name="wattage_faq_title">Why Is This Lower Than My USB Meter?</string>
+    <string name="wattage_faq_body">A USB meter measures power leaving the charger. This screen measures power entering the battery. In between, the phone steps down voltage, loses roughly 10 to 15 percent as heat, and powers the screen and SoC directly from the same supply. Both readings are accurate.</string>
+
+    <!-- Temperature Detail -->
+    <string name="temperature_title">Temperature</string>
+    <string name="temp_safe_within">Within the safe range</string>
+    <string name="temp_safe_cool">Cool · below optimal charging speed</string>
+    <string name="temp_safe_warm">Elevated · thermal throttling possible</string>
+    <string name="temp_safe_overheat">Overheating · avoid heavy load or fast charging</string>
+    <string name="temp_condition">Condition</string>
+    <string name="temp_condition_good">Normal</string>
+    <string name="temp_condition_cold">Cold</string>
+    <string name="temp_condition_overheat">Overheat</string>
+    <string name="temp_condition_over_voltage">Over voltage</string>
+    <string name="temp_condition_dead">Dead</string>
+    <string name="temp_condition_failure">Hardware failure</string>
+    <string name="temp_condition_unknown">Unknown</string>
+    <string name="temp_safe_range">Safe range</string>
+    <string name="temp_technology">Technology</string>
+    <string name="temp_edu_body">Heat is the biggest driver of battery aging. Charging is most efficient and safest between roughly 15 and 35 °C. Sustained high temperatures accelerate electrolyte degradation and shorten battery life.</string>
+
+    <!-- Discharge Detail -->
+    <string name="discharge_title">Discharge</string>
+    <string name="discharge_used">Used</string>
+    <string name="discharge_drain_rate">Drain rate</string>
+    <string name="discharge_max_temp">Max temperature</string>
+    <string name="discharge_avg_temp">Average temperature</string>
+    <string name="discharge_screen_on">Screen On</string>
+    <string name="discharge_screen_off">Screen Off</string>
+    <string name="discharge_battery_level">Battery Level</string>
+    <string name="discharge_no_session">Unplug device to begin recording discharge telemetry</string>
+
+    <!-- Health Detail -->
+    <string name="health_title">Health</string>
+    <string name="health_good">Good</string>
+    <string name="health_fair">Fair</string>
+    <string name="health_poor">Poor</string>
+    <string name="health_calibrating">Calibrating</string>
+    <string name="health_banner_sessions">Local Coulomb-counter estimate across %1$d valid charge sessions on this device</string>
+    <string name="health_banner_initial">Baseline estimate from fuel-gauge charge counter; complete a full charge cycle for higher precision</string>
+    <string name="health_estimated_cap">Estimated capacity</string>
+    <string name="health_design_cap">Design capacity</string>
+    <string name="health_charge_cycles">Charge cycles</string>
+    <string name="health_measured_at">Measured at</string>
+    <string name="health_last_measured">Last measured</string>
+    <string name="health_reported_status">Reported status</string>
+    <string name="health_calibration_note">Charge to 100% for the most accurate result. Below full charge, capacity is estimated from your fuel-gauge charge counter and delta SoC.</string>
+    <string name="health_over_time_title">Battery Health Over Time</string>
+    <string name="health_over_time_body">Your battery health history accumulates locally as you complete charge sessions. A reliable degradation trend requires at least a couple of weeks of data.</string>
+    <string name="health_edu_body">Health reflects how much capacity your battery still holds compared to its factory design capacity. It decreases gradually with charge cycles and faster with sustained heat.</string>
+    <string name="health_faq_title">Why Is Battery Health Below 100%?</string>
+    <string name="health_faq_body">Every lithium battery loses a small fraction of capacity with each cycle, and faster when running hot or staying at 100% for prolonged periods. Dropping into the 80s after a year or two of daily use is normal.</string>
+    <string name="not_available">—</string>
+
+    <!-- History -->
+    <string name="history_title">History</string>
+    <string name="history_7_days">7 days</string>
+    <string name="history_1_month">1 month</string>
+    <string name="history_metric_level">Level</string>
+    <string name="history_metric_power">Power</string>
+    <string name="history_metric_temp">Temperature</string>
+    <string name="history_amber_caption">Amber bands mark charging</string>
+    <string name="history_charges">Charges</string>
+    <string name="history_sessions_unit">%1$d sessions</string>
+    <string name="history_avg_power">Avg power</string>
+    <string name="history_avg_temp">Avg temp</string>
+    <string name="history_charging_sessions">Charging sessions</string>
+    <string name="history_session_meta">%1$s · avg %2$s</string>
+    <string name="history_no_sessions">No charging sessions recorded in this period yet</string>
+
+    <!-- Usage -->
+    <string name="usage_title">Usage</string>
+    <string name="usage_daily_avg">Daily average, last 7 days</string>
+    <string name="usage_screen_on_time">Screen on time</string>
+    <string name="usage_today">Today</string>
+    <string name="usage_app_breakdown">App breakdown</string>
+    <string name="usage_sort_battery">By battery</string>
+    <string name="usage_sort_time">By time</string>
+    <string name="usage_show_all_apps">Show all apps</string>
+    <string name="usage_show_less">Show top apps</string>
+    <string name="usage_permission_title">Grant Usage Access for Foreground App Attribution</string>
+    <string name="usage_permission_body">CellSense correlates foreground app windows with fuel-gauge current draw. No network data is sent anywhere.</string>
+    <string name="usage_grant_access">Grant Access</string>
+    <string name="usage_system_background">System &amp; Background</string>
+    <string name="usage_no_apps">Foreground app drain accumulates as you use your device</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_language">App language</string>
+    <string name="settings_language_caption">Changes labels and status text across all screens.</string>
+    <string name="settings_lang_id">Bahasa Indonesia</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_temp_unit">Temperature unit</string>
+    <string name="settings_temp_caption">Applies to battery temperature across Home, History, and details.</string>
+    <string name="settings_unit_c">°C</string>
+    <string name="settings_unit_f">°F</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_caption">Follows your device appearance when set to System.</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_monitor_title">Background telemetry monitor</string>
+    <string name="settings_monitor_caption">Runs an ultra-light event listener to record charging curves, sessions, and screen-on history.</string>
+    <string name="settings_calibration_section">Hardware Calibration</string>
+    <string name="settings_design_capacity">Design capacity (mAh)</string>
+    <string name="settings_design_capacity_caption">Used as the 100% baseline for battery health and cycle estimates.</string>
+    <string name="settings_dual_cell">Dual-cell current multiplier</string>
+    <string name="settings_dual_cell_caption">Set to 2x if your device uses series dual-cell charging and reports half current.</string>
+    <string name="settings_current_scale">Current unit scaling</string>
+    <string name="settings_current_scale_caption">Auto-detects µA vs mA OEM HAL quirks; override if readings appear 1000x off.</string>
+    <string name="settings_scale_auto">Auto</string>
+    <string name="settings_scale_ua">µA</string>
+    <string name="settings_scale_ma">mA</string>
+    <string name="settings_version_footer">CellSense · Version %1$s</string>
+</resources>
