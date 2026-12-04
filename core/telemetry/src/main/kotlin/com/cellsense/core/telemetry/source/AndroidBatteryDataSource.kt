@@ -175,6 +175,8 @@ class AndroidBatteryDataSource @Inject constructor(
             isScreenOn = isScreenOn,
             calibration = calibration,
             coulombDeltaReferenceUa = coulombRefUa,
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            levelPercent = levelPercent,
         )
 
         val systemChargeRemaining = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && status == ChargeStatus.CHARGING) {

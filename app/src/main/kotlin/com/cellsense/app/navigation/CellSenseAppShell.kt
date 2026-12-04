@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -49,6 +50,11 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.cellsense.core.designsystem.theme.CellSenseTheme
+import com.cellsense.feature.home.HomeRoute
+import com.cellsense.feature.metrics.ElectricCurrentRoute
+import com.cellsense.feature.metrics.TemperatureRoute
+import com.cellsense.feature.metrics.VoltageRoute
+import com.cellsense.feature.metrics.WattageRoute
 import com.cellsense.core.ui.R as UiR
 
 private enum class TopLevelTab(
@@ -101,7 +107,9 @@ fun CellSenseAppShell(
             contentAlignment = Alignment.TopCenter,
         ) {
             NavDisplay(
-                modifier = Modifier.widthIn(max = 520.dp).fillMaxSize(),
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxSize(),
                 backStack = backStack,
                 onBack = {
                     if (backStack.size > 1) {
@@ -114,7 +122,14 @@ fun CellSenseAppShell(
                 ),
                 entryProvider = entryProvider {
                     entry<HomeRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.app_title))
+                        HomeRoute(
+                            onOpenTemperature = { backStack.add(TemperatureRoute) },
+                            onOpenVoltage = { backStack.add(VoltageRoute) },
+                            onOpenCurrent = { mode -> backStack.add(CurrentRoute(mode)) },
+                            onOpenWattage = { backStack.add(WattageRoute) },
+                            onOpenDischarge = { backStack.add(DischargeRoute()) },
+                            onOpenHealth = { backStack.add(HealthRoute) },
+                        )
                     }
                     entry<HistoryRoute> {
                         PlaceholderRouteScreen(title = stringResource(UiR.string.history_title))
@@ -126,16 +141,39 @@ fun CellSenseAppShell(
                         PlaceholderRouteScreen(title = stringResource(UiR.string.settings_title))
                     }
                     entry<VoltageRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.voltage_title))
+                        VoltageRoute(
+                            onBackClick = {
+                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                            },
+                        )
                     }
-                    entry<CurrentRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.current_title))
+                    entry<CurrentRoute> { key ->
+                        ElectricCurrentRoute(
+                            initialMode = key.initialMode,
+                            onBackClick = {
+                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                            },
+                            onOpenSettings = {
+                                while (backStack.size > 1) {
+                                    backStack.removeAt(backStack.lastIndex)
+                                }
+                                backStack.add(SettingsRoute)
+                            },
+                        )
                     }
                     entry<WattageRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.wattage_title))
+                        WattageRoute(
+                            onBackClick = {
+                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                            },
+                        )
                     }
                     entry<TemperatureRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.temperature_title))
+                        TemperatureRoute(
+                            onBackClick = {
+                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                            },
+                        )
                     }
                     entry<DischargeRoute> {
                         PlaceholderRouteScreen(title = stringResource(UiR.string.discharge_title))
@@ -216,7 +254,7 @@ private fun CellSenseBottomNavBar(
                             .width(64.dp)
                             .height(32.dp)
                             .clip(CellSenseTheme.shapes.chip)
-                            .background(if (isSelected) pillColor else androidx.compose.ui.graphics.Color.Transparent),
+                            .background(if (isSelected) pillColor else Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

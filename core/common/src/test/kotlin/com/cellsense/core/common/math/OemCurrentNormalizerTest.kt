@@ -14,13 +14,14 @@ class OemCurrentNormalizerTest {
     private val defaultCalibration = DeviceCalibration()
 
     @Test
-    fun `standard Pixel microamp reading preserves scale and computes wattage`() {
+    fun `standard Pixel or Xiaomi microamp reading preserves scale and computes wattage`() {
         val result = OemCurrentNormalizer.normalize(
             rawCurrentNow = 2_350_000L,
             voltageMv = 4_180,
             status = ChargeStatus.CHARGING,
             isScreenOn = true,
             calibration = defaultCalibration,
+            manufacturer = "Xiaomi",
         )
         assertFalse(result.detectedMilliampsQuirk)
         assertEquals(2_350_000L, result.currentUa)
@@ -35,10 +36,28 @@ class OemCurrentNormalizerTest {
             status = ChargeStatus.CHARGING,
             isScreenOn = true,
             calibration = defaultCalibration,
+            manufacturer = "samsung",
+            levelPercent = 50,
         )
         assertTrue(result.detectedMilliampsQuirk)
         assertEquals(2_350_000L, result.currentUa)
         assertEquals(9_823, result.powerMw)
+    }
+
+    @Test
+    fun `near-full trickle current in microamps is not falsely multiplied`() {
+        val result = OemCurrentNormalizer.normalize(
+            rawCurrentNow = 10_000L,
+            voltageMv = 4_306,
+            status = ChargeStatus.CHARGING,
+            isScreenOn = true,
+            calibration = defaultCalibration,
+            manufacturer = "Xiaomi",
+            levelPercent = 100,
+        )
+        assertFalse(result.detectedMilliampsQuirk)
+        assertEquals(10_000L, result.currentUa)
+        assertEquals(43, result.powerMw)
     }
 
     @Test

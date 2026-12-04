@@ -35,8 +35,8 @@
     <string name="home_current_charge_rate">Current charge rate</string>
     <string name="home_discharge_rate">Discharge rate</string>
     <string name="home_current_drain_rate">Current drain rate</string>
-    <string name="rate_per_min">%% per min</string>
-    <string name="rate_per_hr">%% per hr</string>
+    <string name="rate_per_min">% per min</string>
+    <string name="rate_per_hr">% per hr</string>
     <string name="speed_fast">Fast</string>
     <string name="speed_normal">Normal</string>
     <string name="speed_slow">Slow</string>

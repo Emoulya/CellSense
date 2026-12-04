@@ -1,0 +1,94 @@
+package com.cellsense.feature.metrics
+
+import com.cellsense.core.designsystem.components.ChartPoint
+import com.cellsense.core.model.TelemetrySample
+import com.cellsense.core.model.TimeRange
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlin.math.ceil
+import kotlin.math.floor
+
+internal object MetricChartBuilder {
+
+    fun buildWindowSeries(
+        samples: List<TelemetrySample>,
+        nowMs: Long,
+        range: TimeRange,
+        fallbackValue: Float,
+        valueSelector: (TelemetrySample) -> Float,
+    ): ImmutableList<ChartPoint> {
+        val windowStart = nowMs - range.durationMs
+        val span = range.durationMs.toFloat().coerceAtLeast(1f)
+        val filtered = samples
+            .filter { it.timestampMs in windowStart..nowMs }
+            .sortedBy { it.timestampMs }
+
+        if (filtered.isEmpty()) {
+            return persistentListOf(
+                ChartPoint(0.96f, fallbackValue),
+                ChartPoint(1.0f, fallbackValue),
+            )
+        }
+        if (filtered.size == 1) {
+            val pt = filtered.first()
+            val x = ((pt.timestampMs - windowStart) / span).coerceIn(0f, 0.98f)
+            val v = valueSelector(pt)
+            return persistentListOf(
+                ChartPoint(x, v),
+                ChartPoint(1.0f, fallbackValue),
+            )
+        }
+        return filtered.map { s ->
+            ChartPoint(
+                xFraction = ((s.timestampMs - windowStart) / span).coerceIn(0f, 1f),
+                yValue = valueSelector(s),
+            )
+        }.toImmutableList()
+    }
+
+    fun computeBounds(
+        points: List<ChartPoint>,
+        minSpan: Float,
+        clampMinZero: Boolean = false,
+        stepSize: Float = 1f,
+    ): Pair<Float, Float> {
+        if (points.isEmpty()) return 0f to minSpan
+        val rawMin = points.minOf { it.yValue }
+        val rawMax = points.maxOf { it.yValue }
+        val pad = ((rawMax - rawMin) * 0.15f).coerceAtLeast(minSpan * 0.25f)
+        var lower = floor(((rawMin - pad) / stepSize)) * stepSize
+        if (clampMinZero) lower = lower.coerceAtLeast(0f)
+        var upper = ceil(((rawMax + pad) / stepSize)) * stepSize
+        if (upper - lower < minSpan) {
+            upper = lower + minSpan
+        }
+        return lower to upper
+    }
+
+    fun xAxisLabels(
+        range: TimeRange,
+        isTenMinNineStart: Boolean = false,
+        indonesianHours: Boolean = false,
+    ): ImmutableList<String> {
+        val hSuffix = if (indonesianHours) "j" else "h"
+        return when (range) {
+            TimeRange.ONE_MIN -> persistentListOf("60s", "50s", "40s", "30s", "20s", "10s", "0s")
+            TimeRange.TEN_MIN -> if (isTenMinNineStart) {
+                persistentListOf("9m", "8m", "6m", "4m", "3m", "1m", "0m")
+            } else {
+                persistentListOf("10m", "8m", "6m", "5m", "3m", "1m", "0m")
+            }
+            TimeRange.ONE_HOUR -> persistentListOf("60m", "50m", "40m", "30m", "20m", "10m", "0m")
+            TimeRange.SIX_HOURS -> persistentListOf(
+                "6$hSuffix",
+                "5$hSuffix",
+                "4$hSuffix",
+                "3$hSuffix",
+                "2$hSuffix",
+                "1$hSuffix",
+                "0$hSuffix",
+            )
+        }
+    }
+}

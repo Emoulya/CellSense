@@ -1,0 +1,394 @@
+package com.cellsense.feature.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.cellsense.core.common.di.DefaultDispatcher
+import com.cellsense.core.common.math.EmaFilter
+import com.cellsense.core.common.math.LttbDownsampler
+import com.cellsense.core.common.math.RateAndLifeEstimator
+import com.cellsense.core.designsystem.components.ChartPoint
+import com.cellsense.core.domain.usecase.ObserveHealthSummaryUseCase
+import com.cellsense.core.domain.usecase.ObserveLatestSessionsUseCase
+import com.cellsense.core.domain.usecase.ObserveLiveBatteryUseCase
+import com.cellsense.core.domain.usecase.ObserveMetricWindowUseCase
+import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
+import com.cellsense.core.model.BatterySnapshot
+import com.cellsense.core.model.ChargeStatus
+import com.cellsense.core.model.ChargingSession
+import com.cellsense.core.model.CurrentDirectionMode
+import com.cellsense.core.model.DischargeSession
+import com.cellsense.core.model.HealthSummary
+import com.cellsense.core.model.TelemetrySample
+import com.cellsense.core.model.TimeRange
+import com.cellsense.core.model.UserPreferences
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.ceil
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    observeLiveBattery: ObserveLiveBatteryUseCase,
+    observeUserPreferences: ObserveUserPreferencesUseCase,
+    observeHealthSummary: ObserveHealthSummaryUseCase,
+    observeLatestSessions: ObserveLatestSessionsUseCase,
+    observeMetricWindow: ObserveMetricWindowUseCase,
+    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+) : ViewModel() {
+
+    val uiState: StateFlow<HomeUiState> field = MutableStateFlow(HomeUiState())
+
+    val uiEvent: SharedFlow<HomeEvent> field = MutableSharedFlow(
+        replay = 0,
+        extraBufferCapacity = 1,
+    )
+
+    private val chargeRateEma = EmaFilter(alpha = 0.25)
+    private val drainRateEma = EmaFilter(alpha = 0.25)
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    init {
+        val baseFlow = combine(
+            observeLiveBattery(),
+            observeUserPreferences(),
+            observeHealthSummary(),
+        ) { snapshot, prefs, health ->
+            Triple(snapshot, prefs, health)
+        }
+
+        val sessionFlow = combine(
+            observeLatestSessions.latestCharging(),
+            observeLatestSessions.latestDischarge(),
+            observeLatestSessions.recentDischarges(),
+            observeMetricWindow(TimeRange.SIX_HOURS),
+        ) { charging, discharge, recentDischarges, samples ->
+            SessionBundle(charging, discharge, recentDischarges, samples)
+        }
+
+        combine(baseFlow, sessionFlow) { (snapshot, prefs, health), bundle ->
+            buildUiState(snapshot, prefs, health, bundle)
+        }
+            .flowOn(defaultDispatcher)
+            .onEach { next -> uiState.value = next }
+            .launchIn(viewModelScope)
+    }
+
+    fun onTemperatureClick() {
+        uiEvent.tryEmit(HomeEvent.OpenTemperature)
+    }
+
+    fun onVoltageClick() {
+        uiEvent.tryEmit(HomeEvent.OpenVoltage)
+    }
+
+    fun onCurrentClick() {
+        val mode = if (uiState.value.isCharging) {
+            CurrentDirectionMode.CHARGING
+        } else {
+            CurrentDirectionMode.DISCHARGING
+        }
+        uiEvent.tryEmit(HomeEvent.OpenCurrent(mode))
+    }
+
+    fun onWattageClick() {
+        uiEvent.tryEmit(HomeEvent.OpenWattage)
+    }
+
+    fun onDischargeClick() {
+        uiEvent.tryEmit(HomeEvent.OpenDischarge)
+    }
+
+    fun onHealthClick() {
+        uiEvent.tryEmit(HomeEvent.OpenHealth)
+    }
+
+    private fun buildUiState(
+        snapshot: BatterySnapshot,
+        prefs: UserPreferences,
+        health: HealthSummary,
+        bundle: SessionBundle,
+    ): HomeUiState {
+        val historicalOnRates = bundle.recentDischarges
+            .filter { it.screenOnDurationMs >= 300_000L }
+            .map { (it.screenOnDropPct.toDouble() / (it.screenOnDurationMs / 3_600_000.0)) }
+        val historicalOffRates = bundle.recentDischarges
+            .filter { it.screenOffDurationMs >= 600_000L }
+            .map { (it.screenOffDropPct.toDouble() / (it.screenOffDurationMs / 3_600_000.0)) }
+
+        val avgOnRate = historicalOnRates.takeIf { it.isNotEmpty() }?.average() ?: 8.5
+        val avgOffRate = historicalOffRates.takeIf { it.isNotEmpty() }?.average() ?: 1.4
+
+        val rawEstimate = RateAndLifeEstimator.estimate(
+            currentLevelPct = snapshot.levelPercent,
+            currentMa = snapshot.currentMa,
+            powerWatts = abs(snapshot.powerWatts),
+            effectiveCapacityMah = health.estimatedCapacityMah,
+            systemChargeTimeRemainingMs = snapshot.systemChargeTimeRemainingMs,
+            recentSamples = bundle.samples.takeLast(60),
+            historicalScreenOnDrainPctPerHr = avgOnRate,
+            historicalScreenOffDrainPctPerHr = avgOffRate,
+        )
+
+        val smoothedChargeRate = if (snapshot.isActivelyCharging && rawEstimate.chargeRatePctPerMin > 0f) {
+            chargeRateEma.update(rawEstimate.chargeRatePctPerMin.toDouble()).toFloat()
+        } else {
+            rawEstimate.chargeRatePctPerMin
+        }
+        val smoothedDrainRate = if (!snapshot.isActivelyCharging && rawEstimate.dischargeRatePctPerHour > 0f) {
+            drainRateEma.update(rawEstimate.dischargeRatePctPerHour.toDouble()).toFloat()
+        } else {
+            rawEstimate.dischargeRatePctPerHour
+        }
+
+        val isCharging = snapshot.isActivelyCharging
+        val activeStartMs = if (isCharging) {
+            bundle.latestCharging?.startTimeMs ?: (snapshot.timestampMs - 60_000L)
+        } else {
+            bundle.latestDischarge?.startTimeMs ?: (snapshot.timestampMs - 60_000L)
+        }
+
+        val sessionSamples = bundle.samples.filter {
+            it.timestampMs >= activeStartMs &&
+                (if (isCharging) it.status == ChargeStatus.CHARGING || it.status == ChargeStatus.FULL else it.status != ChargeStatus.CHARGING)
+        }
+
+        val (levelPoints, projectedTail, levelMaxW) = buildPowerByLevel(
+            isCharging = isCharging,
+            currentLevel = snapshot.levelPercent,
+            currentWatts = abs(snapshot.powerWatts),
+            sessionSamples = sessionSamples,
+        )
+
+        val (profilePowerPts, profileTempPts, profilePowerMaxW) = buildProfileCurves(
+            sessionSamples = sessionSamples,
+            snapshot = snapshot,
+        )
+
+        val peakPowerSample = sessionSamples.maxByOrNull { abs(it.powerWatts) }
+        val peakPowerW = peakPowerSample?.let { abs(it.powerWatts) }
+            ?: bundle.latestCharging?.peakPowerWatts?.toFloat()
+            ?: abs(snapshot.powerWatts)
+        val peakPowerLvl = peakPowerSample?.levelPercent
+            ?: bundle.latestCharging?.peakPowerLevelPct
+            ?: snapshot.levelPercent
+
+        val avgSessionPowerW = if (sessionSamples.isNotEmpty()) {
+            sessionSamples.map { abs(it.powerWatts).toDouble() }.average().toFloat()
+        } else {
+            abs(snapshot.powerWatts)
+        }
+        val screenOnSessionSamples = sessionSamples.filter { it.isScreenOn }
+        val screenOnAvgW = if (screenOnSessionSamples.isNotEmpty()) {
+            screenOnSessionSamples.map { abs(it.powerWatts).toDouble() }.average().toFloat()
+        } else {
+            avgSessionPowerW
+        }
+
+        val peakTempSample = sessionSamples.maxByOrNull { it.temperatureCelsius }
+        val peakTempC = peakTempSample?.temperatureCelsius ?: snapshot.temperatureCelsius
+        val peakTempLvl = peakTempSample?.levelPercent ?: snapshot.levelPercent
+
+        val minTempC = ((sessionSamples.minOfOrNull { it.temperatureCelsius } ?: snapshot.temperatureCelsius) - 3f)
+            .coerceAtMost(25f)
+        val maxTempC = ((sessionSamples.maxOfOrNull { it.temperatureCelsius } ?: snapshot.temperatureCelsius) + 3f)
+            .coerceAtLeast(40f)
+
+        val durationMs = (snapshot.timestampMs - activeStartMs).coerceAtLeast(0L)
+        val startClockLabel = Instant.ofEpochMilli(activeStartMs)
+            .atZone(ZoneId.systemDefault())
+            .format(timeFormatter)
+        val midLabel = if (durationMs >= 120_000L) {
+            val halfMin = (durationMs / 2L / 60_000L).coerceAtLeast(1L)
+            if (halfMin >= 60L) "+${halfMin / 60L} hr" else "+$halfMin min"
+        } else {
+            ""
+        }
+        val levelDelta = if (isCharging) {
+            (snapshot.levelPercent - (bundle.latestCharging?.startLevelPct ?: snapshot.levelPercent)).coerceAtLeast(0)
+        } else {
+            -((bundle.latestDischarge?.startLevelPct ?: snapshot.levelPercent) - snapshot.levelPercent).coerceAtLeast(0)
+        }
+
+        return HomeUiState(
+            isLoading = false,
+            levelPercent = snapshot.levelPercent,
+            status = snapshot.status,
+            isCharging = isCharging,
+            isFull = snapshot.status == ChargeStatus.FULL,
+            temperatureUnit = prefs.temperatureUnit,
+            temperatureCelsius = snapshot.temperatureCelsius,
+            voltageMv = snapshot.voltageMv,
+            currentMa = snapshot.currentMa,
+            powerWatts = abs(snapshot.powerWatts),
+            chargeRatePctPerMin = smoothedChargeRate,
+            drainRatePctPerHour = smoothedDrainRate,
+            speedTier = rawEstimate.chargingSpeedTier,
+            drainTier = rawEstimate.drainSpeedTier,
+            timeToFullMs = rawEstimate.timeToFullMs,
+            estimatedTotalLifeMs = rawEstimate.estimatedTotalLifeMs,
+            estimatedScreenOnLeftMs = rawEstimate.estimatedScreenOnLeftMs,
+            healthPercent = health.healthPercent,
+            healthTier = health.tier,
+            estimatedCapMah = health.estimatedCapacityMah,
+            designCapMah = health.designCapacityMah,
+            powerByLevelPoints = levelPoints,
+            powerByLevelProjectedTail = projectedTail,
+            powerByLevelMaxWatts = levelMaxW,
+            peakPowerWatts = peakPowerW,
+            peakPowerLevelPct = peakPowerLvl,
+            avgPowerWatts = avgSessionPowerW,
+            screenOnAvgPowerWatts = screenOnAvgW,
+            profilePowerPoints = profilePowerPts,
+            profileTempPoints = profileTempPts,
+            profilePowerMaxWatts = profilePowerMaxW,
+            profileTempMinC = minTempC,
+            profileTempMaxC = maxTempC,
+            profilePeakTempC = peakTempC,
+            profilePeakTempLevelPct = peakTempLvl,
+            profileStartTimeLabel = startClockLabel,
+            profileMidTimeLabel = midLabel,
+            profileDurationMs = durationMs,
+            profileAvgWatts = avgSessionPowerW,
+            profileLevelDeltaPct = levelDelta,
+        )
+    }
+
+    private fun buildPowerByLevel(
+        isCharging: Boolean,
+        currentLevel: Int,
+        currentWatts: Float,
+        sessionSamples: List<TelemetrySample>,
+    ): Triple<ImmutableList<ChartPoint>, ImmutableList<ChartPoint>, Float> {
+        val byLevel = sessionSamples
+            .groupBy { it.levelPercent }
+            .mapValues { (_, list) -> list.map { abs(it.powerWatts).toDouble() }.average().toFloat() }
+            .toMutableMap()
+        byLevel[currentLevel] = currentWatts
+
+        val solidPoints = if (isCharging) {
+            byLevel.entries
+                .filter { it.key <= currentLevel }
+                .sortedBy { it.key }
+                .map { ChartPoint(xFraction = it.key / 100f, yValue = it.value) }
+        } else {
+            byLevel.entries
+                .filter { it.key >= currentLevel }
+                .sortedByDescending { it.key }
+                .map { ChartPoint(xFraction = (100 - it.key) / 100f, yValue = it.value) }
+        }
+
+        val tail = if (isCharging && currentLevel < 100) {
+            val startX = currentLevel / 100f
+            val midLevel = ((currentLevel + 100) / 2f).coerceAtLeast(currentLevel.toFloat())
+            val midWatts = if (midLevel >= 80f) currentWatts * 0.55f else currentWatts * 0.85f
+            persistentListOf(
+                ChartPoint(startX, currentWatts),
+                ChartPoint(midLevel / 100f, midWatts),
+                ChartPoint(1.0f, (currentWatts * 0.15f).coerceAtMost(2.0f)),
+            )
+        } else if (!isCharging && currentLevel > 0) {
+            val startX = (100 - currentLevel) / 100f
+            val midX = (startX + 1.0f) / 2f
+            persistentListOf(
+                ChartPoint(startX, currentWatts),
+                ChartPoint(midX, currentWatts),
+                ChartPoint(1.0f, currentWatts),
+            )
+        } else {
+            persistentListOf()
+        }
+
+        val rawMax = maxOf(
+            solidPoints.maxOfOrNull { it.yValue } ?: 0f,
+            tail.maxOfOrNull { it.yValue } ?: 0f,
+            currentWatts,
+        )
+        val axisCeiling = if (isCharging) {
+            (ceil(rawMax / 10f) * 10f).coerceAtLeast(20f)
+        } else {
+            (ceil(rawMax / 4f) * 4f).coerceAtLeast(8f)
+        }
+
+        val finalSolid = if (solidPoints.size == 1) {
+            val pt = solidPoints.first()
+            persistentListOf(pt, pt)
+        } else {
+            solidPoints.toImmutableList()
+        }
+
+        return Triple(finalSolid, tail, axisCeiling)
+    }
+
+    private fun buildProfileCurves(
+        sessionSamples: List<TelemetrySample>,
+        snapshot: BatterySnapshot,
+    ): Triple<ImmutableList<ChartPoint>, ImmutableList<ChartPoint>, Float> {
+        val base = if (sessionSamples.size >= 2) {
+            LttbDownsampler.downsample(
+                items = sessionSamples,
+                threshold = 48,
+                xSelector = { it.timestampMs.toDouble() },
+                ySelector = { abs(it.powerWatts).toDouble() },
+            )
+        } else {
+            val single = TelemetrySample(
+                timestampMs = snapshot.timestampMs,
+                levelPercent = snapshot.levelPercent,
+                voltageMv = snapshot.voltageMv,
+                currentUa = snapshot.normalizedCurrentUa,
+                powerMw = snapshot.powerMw,
+                tempDeciC = snapshot.tempDeciC,
+                status = snapshot.status,
+                isScreenOn = snapshot.isScreenOn,
+            )
+            listOf(single, single.copy(timestampMs = snapshot.timestampMs + 1_000L))
+        }
+
+        val startTs = base.first().timestampMs
+        val span = (base.last().timestampMs - startTs).coerceAtLeast(1L).toFloat()
+
+        val powerPts = base.map {
+            ChartPoint(
+                xFraction = ((it.timestampMs - startTs) / span).coerceIn(0f, 1f),
+                yValue = abs(it.powerWatts),
+            )
+        }.toImmutableList()
+
+        val tempPts = base.map {
+            ChartPoint(
+                xFraction = ((it.timestampMs - startTs) / span).coerceIn(0f, 1f),
+                yValue = it.temperatureCelsius,
+            )
+        }.toImmutableList()
+
+        val maxW = powerPts.maxOfOrNull { it.yValue } ?: abs(snapshot.powerWatts)
+        val ceilingW = if (snapshot.isActivelyCharging) {
+            (ceil(maxW / 10f) * 10f).coerceAtLeast(20f)
+        } else {
+            (ceil(maxW / 4f) * 4f).coerceAtLeast(8f)
+        }
+        return Triple(powerPts, tempPts, ceilingW)
+    }
+
+    private data class SessionBundle(
+        val latestCharging: ChargingSession?,
+        val latestDischarge: DischargeSession?,
+        val recentDischarges: List<DischargeSession>,
+        val samples: List<TelemetrySample>,
+    )
+}

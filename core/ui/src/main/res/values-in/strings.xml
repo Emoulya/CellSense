@@ -35,8 +35,8 @@
     <string name="home_current_charge_rate">Laju pengisian saat ini</string>
     <string name="home_discharge_rate">Laju pengosongan</string>
     <string name="home_current_drain_rate">Laju konsumsi saat ini</string>
-    <string name="rate_per_min">%% per mnt</string>
-    <string name="rate_per_hr">%% per jam</string>
+    <string name="rate_per_min">% per mnt</string>
+    <string name="rate_per_hr">% per jam</string>
     <string name="speed_fast">Cepat</string>
     <string name="speed_normal">Normal</string>
     <string name="speed_slow">Lambat</string>

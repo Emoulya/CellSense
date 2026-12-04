@@ -19,9 +19,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,28 +39,60 @@ class OfflineFirstBatteryRepository @Inject constructor(
 ) : BatteryTelemetryRepository {
 
     private val samplingIntervalMs = MutableStateFlow(1_000L)
+    private val liveRingBuffer = MutableStateFlow<List<TelemetrySample>>(emptyList())
 
     override val liveSnapshot: Flow<BatterySnapshot> = hardwareSource
         .observeLiveSnapshots(samplingIntervalMs)
+        .onEach { snap -> appendToRingBuffer(snap) }
         .shareIn(
             scope = applicationScope,
             started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
             replay = 1,
         )
 
-    override fun observeSamples(timeRange: TimeRange): Flow<List<TelemetrySample>> {
-        val sinceMs = System.currentTimeMillis() - timeRange.durationMs
-        return telemetryDao.observeSamplesSince(sinceMs = sinceMs, maxTier = 1)
-            .map { entities ->
-                val domain = entities.map { it.toDomain() }
-                LttbDownsampler.downsample(
-                    items = domain,
-                    threshold = 180,
-                    xSelector = { it.timestampMs.toDouble() },
-                    ySelector = { it.voltageMv.toDouble() },
-                )
+    private fun appendToRingBuffer(snap: BatterySnapshot) {
+        val sample = TelemetrySample(
+            timestampMs = snap.timestampMs,
+            levelPercent = snap.levelPercent,
+            voltageMv = snap.voltageMv,
+            currentUa = snap.normalizedCurrentUa,
+            powerMw = snap.powerMw,
+            tempDeciC = snap.tempDeciC,
+            status = snap.status,
+            isScreenOn = snap.isScreenOn,
+            resolutionTier = 0,
+        )
+        liveRingBuffer.update { current ->
+            val last = current.lastOrNull()
+            if (last != null && (sample.timestampMs - last.timestampMs) < 900L && last.status == sample.status) {
+                current.dropLast(1) + sample
+            } else {
+                (current + sample).takeLast(MAX_LIVE_RING_SAMPLES)
             }
-            .flowOn(defaultDispatcher)
+        }
+    }
+
+    override fun observeSamples(timeRange: TimeRange): Flow<List<TelemetrySample>> {
+        val initialSinceMs = System.currentTimeMillis() - timeRange.durationMs
+        return combine(
+            telemetryDao.observeSamplesSince(sinceMs = initialSinceMs, maxTier = 1),
+            liveRingBuffer,
+        ) { dbEntities, ringSamples ->
+            val cutoff = System.currentTimeMillis() - timeRange.durationMs
+            val dbDomain = dbEntities.map { it.toDomain() }.filter { it.timestampMs >= cutoff }
+            val recentRing = ringSamples.filter { it.timestampMs >= cutoff }
+
+            val merged = (dbDomain + recentRing)
+                .sortedBy { it.timestampMs }
+                .distinctBy { it.timestampMs / 1_000L }
+
+            LttbDownsampler.downsample(
+                items = merged,
+                threshold = 180,
+                xSelector = { it.timestampMs.toDouble() },
+                ySelector = { it.timestampMs.toDouble() },
+            )
+        }.flowOn(defaultDispatcher)
     }
 
     override fun observeHistorySamples(historyRange: HistoryRange): Flow<List<TelemetrySample>> {
@@ -118,5 +153,9 @@ class OfflineFirstBatteryRepository @Inject constructor(
             maximum = maxVal,
             sampleCount = samples.size,
         )
+    }
+
+    companion object {
+        private const val MAX_LIVE_RING_SAMPLES = 240
     }
 }

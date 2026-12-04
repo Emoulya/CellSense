@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 /**
  * Normalizes OEM-specific BatteryManager current quirks:
  * 1. Filters Android sentinel invalid values (Int.MIN_VALUE / Long.MIN_VALUE).
- * 2. Detects milliamps-reported-as-microamps (common on Samsung HALs) vs true microamps.
+ * 2. Detects milliamps-reported-as-microamps (Samsung HAL quirk or Coulomb-delta proven) vs true microamps.
  * 3. Enforces canonical polarity (+ charging, - discharging) when firmware inverts signs.
  * 4. Applies dual-cell multiplier for series dual-cell charging hardware.
  */
@@ -29,6 +29,8 @@ object OemCurrentNormalizer {
         isScreenOn: Boolean,
         calibration: DeviceCalibration,
         coulombDeltaReferenceUa: Long? = null,
+        manufacturer: String = "",
+        levelPercent: Int = 50,
     ): NormalizedElectricalReading {
         if (rawCurrentNow == Long.MIN_VALUE || rawCurrentNow == Int.MIN_VALUE.toLong() || rawCurrentNow == 0L) {
             return NormalizedElectricalReading(
@@ -47,6 +49,8 @@ object OemCurrentNormalizer {
                 status = status,
                 isScreenOn = isScreenOn,
                 coulombDeltaReferenceUa = coulombDeltaReferenceUa,
+                manufacturer = manufacturer,
+                levelPercent = levelPercent,
             )
         }
 
@@ -74,15 +78,20 @@ object OemCurrentNormalizer {
         status: ChargeStatus,
         isScreenOn: Boolean,
         coulombDeltaReferenceUa: Long?,
+        manufacturer: String,
+        levelPercent: Int,
     ): Boolean {
-        if (coulombDeltaReferenceUa != null && abs(coulombDeltaReferenceUa) > 50_000L && absRaw > 0L) {
+        if (coulombDeltaReferenceUa != null && abs(coulombDeltaReferenceUa) > 80_000L && absRaw in 1L..10_000L) {
             val ratio = abs(coulombDeltaReferenceUa).toDouble() / absRaw.toDouble()
             if (ratio > 200.0) return true
         }
-        // An active screen-on or charging phone draws/receives >> 15 mA (15,000 uA).
-        // If HAL reports a raw value in 1..15,000 while active/charging, it's almost certainly mA.
-        val isActiveOrCharging = isScreenOn || status == ChargeStatus.CHARGING
-        return isActiveOrCharging && absRaw in 1L..15_000L
+        // Avoid scaling down genuine low trickle current near 100% (e.g. 10 mA = 10,000 uA)
+        if (status == ChargeStatus.FULL || (status == ChargeStatus.CHARGING && levelPercent >= 97)) {
+            return false
+        }
+        val isSamsung = manufacturer.equals("samsung", ignoreCase = true)
+        val isActiveLoad = isScreenOn || status == ChargeStatus.CHARGING
+        return isSamsung && isActiveLoad && absRaw in 10L..6_000L
     }
 
     private fun normalizePolarity(

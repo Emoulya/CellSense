@@ -1,0 +1,120 @@
+package com.cellsense.feature.home
+
+import app.cash.turbine.test
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.domain.repository.SessionRepository
+import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.usecase.ObserveHealthSummaryUseCase
+import com.cellsense.core.domain.usecase.ObserveLatestSessionsUseCase
+import com.cellsense.core.domain.usecase.ObserveLiveBatteryUseCase
+import com.cellsense.core.domain.usecase.ObserveMetricWindowUseCase
+import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
+import com.cellsense.core.model.BatteryHealthTier
+import com.cellsense.core.model.BatterySnapshot
+import com.cellsense.core.model.ChargeStatus
+import com.cellsense.core.model.CurrentDirectionMode
+import com.cellsense.core.model.HealthSummary
+import com.cellsense.core.model.PluggedType
+import com.cellsense.core.model.ThermalCondition
+import com.cellsense.core.model.TimeRange
+import com.cellsense.core.model.UserPreferences
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelTest {
+
+    @Test
+    fun `uiState reflects live charging telemetry and emits metric navigation events`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+
+        val liveFlow = MutableStateFlow(
+            BatterySnapshot(
+                timestampMs = 100_000L,
+                levelPercent = 72,
+                voltageMv = 4_180,
+                rawCurrentUa = 2_350_000L,
+                normalizedCurrentUa = 2_350_000L,
+                powerMw = 9_823,
+                tempDeciC = 346,
+                chargeCounterUah = 3_276_000L,
+                energyCounterNwh = 0L,
+                status = ChargeStatus.CHARGING,
+                pluggedType = PluggedType.AC,
+                healthCondition = ThermalCondition.GOOD,
+                technology = "Li-poly",
+                hardwareCycleCount = 184,
+                systemChargeTimeRemainingMs = 35 * 60_000L,
+                isScreenOn = true,
+            ),
+        )
+
+        val telemetryRepo = mockk<BatteryTelemetryRepository> {
+            every { liveSnapshot } returns liveFlow
+            every { observeSamples(TimeRange.SIX_HOURS) } returns flowOf(emptyList())
+        }
+        val sessionRepo = mockk<SessionRepository> {
+            every { observeLatestChargingSession() } returns flowOf(null)
+            every { observeLatestDischargeSession() } returns flowOf(null)
+            every { observeRecentCompletedDischarges() } returns flowOf(emptyList())
+            every { observeHealthSummary() } returns flowOf(
+                HealthSummary(
+                    estimatedCapacityMah = 4_550,
+                    designCapacityMah = 5_000,
+                    healthPercent = 91,
+                    tier = BatteryHealthTier.GOOD,
+                    chargeCycles = 184,
+                    measuredAtPct = 100,
+                    lastMeasuredTimeMs = 90_000L,
+                    validSessionCount = 4,
+                    reportedCondition = ThermalCondition.GOOD,
+                    historyTrend = emptyList(),
+                ),
+            )
+        }
+        val settingsRepo = mockk<SettingsRepository> {
+            every { userPreferences } returns flowOf(UserPreferences())
+        }
+
+        val viewModel = HomeViewModel(
+            observeLiveBattery = ObserveLiveBatteryUseCase(telemetryRepo),
+            observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+            observeHealthSummary = ObserveHealthSummaryUseCase(sessionRepo),
+            observeLatestSessions = ObserveLatestSessionsUseCase(sessionRepo),
+            observeMetricWindow = ObserveMetricWindowUseCase(telemetryRepo),
+            defaultDispatcher = testDispatcher,
+        )
+
+        testScheduler.advanceUntilIdle()
+        val state = viewModel.uiState.value
+        assertEquals(72, state.levelPercent)
+        assertTrue(state.isCharging)
+        assertEquals(4_180, state.voltageMv)
+        assertEquals(2_350, state.currentMa)
+        assertEquals(91, state.healthPercent)
+
+            viewModel.uiEvent.test {
+                viewModel.onCurrentClick()
+                assertEquals(HomeEvent.OpenCurrent(CurrentDirectionMode.CHARGING), awaitItem())
+                viewModel.onVoltageClick()
+                assertEquals(HomeEvent.OpenVoltage, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}
