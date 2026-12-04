@@ -50,11 +50,16 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.cellsense.core.designsystem.theme.CellSenseTheme
+import com.cellsense.feature.history.HistoryRoute as FeatureHistoryRoute
 import com.cellsense.feature.home.HomeRoute
 import com.cellsense.feature.metrics.ElectricCurrentRoute
 import com.cellsense.feature.metrics.TemperatureRoute
 import com.cellsense.feature.metrics.VoltageRoute
 import com.cellsense.feature.metrics.WattageRoute
+import com.cellsense.feature.sessions.DischargeRoute as FeatureDischargeRoute
+import com.cellsense.feature.sessions.HealthRoute as FeatureHealthRoute
+import com.cellsense.feature.settings.SettingsRoute as FeatureSettingsRoute
+import com.cellsense.feature.usage.UsageRoute as FeatureUsageRoute
 import com.cellsense.core.ui.R as UiR
 
 private enum class TopLevelTab(
@@ -132,13 +137,13 @@ fun CellSenseAppShell(
                         )
                     }
                     entry<HistoryRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.history_title))
+                        FeatureHistoryRoute()
                     }
                     entry<UsageRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.usage_title))
+                        FeatureUsageRoute()
                     }
                     entry<SettingsRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.settings_title))
+                        FeatureSettingsRoute()
                     }
                     entry<VoltageRoute> {
                         VoltageRoute(
@@ -175,11 +180,20 @@ fun CellSenseAppShell(
                             },
                         )
                     }
-                    entry<DischargeRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.discharge_title))
+                    entry<DischargeRoute> { key ->
+                        FeatureDischargeRoute(
+                            sessionId = key.sessionId,
+                            onBackClick = {
+                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                            },
+                        )
                     }
                     entry<HealthRoute> {
-                        PlaceholderRouteScreen(title = stringResource(UiR.string.health_title))
+                        FeatureHealthRoute(
+                            onBackClick = {
+                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                            },
+                        )
                     }
                 },
             )
@@ -273,19 +287,5 @@ private fun CellSenseBottomNavBar(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PlaceholderRouteScreen(title: String) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = title,
-            style = CellSenseTheme.typography.screenTitle,
-            color = CellSenseTheme.colors.onSurface,
-        )
     }
 }

@@ -1,0 +1,93 @@
+package com.cellsense.feature.usage
+
+import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.UsageRepository
+import com.cellsense.core.domain.usecase.ObserveUsageDashboardUseCase
+import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
+import com.cellsense.core.model.AppUsageDrain
+import com.cellsense.core.model.DailyScreenUsage
+import com.cellsense.core.model.UsageSortMode
+import com.cellsense.core.model.UserPreferences
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class UsageViewModelTest {
+
+    @Test
+    fun `UsageViewModel computes 7-day bars, sorts apps, expands list, and refreshes permission`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val today = LocalDate.now().toEpochDay()
+            val daily = (6L downTo 0L).map { offset ->
+                DailyScreenUsage(
+                    epochDay = today - offset,
+                    screenOnMs = (180L + offset * 10L) * 60_000L,
+                    screenOffMs = 300 * 60_000L,
+                    totalDrainMah = 1_500.0,
+                )
+            }
+            val apps = (1..7).map { i ->
+                AppUsageDrain(
+                    epochDay = today,
+                    packageName = "com.example.app$i",
+                    appLabel = "App $i",
+                    foregroundMs = (i * 15L) * 60_000L,
+                    measuredMah = (800 - i * 80).toDouble(),
+                    isSystemOrBackground = false,
+                )
+            }
+
+            var permissionGranted = false
+            val usageRepo = mockk<UsageRepository> {
+                every { observeDailyScreenUsage(7) } returns flowOf(daily)
+                every { observeAppUsageBreakdown(7) } returns flowOf(apps)
+                every { hasUsageAccessPermission() } answers { permissionGranted }
+            }
+            val settingsRepo = mockk<SettingsRepository> {
+                every { userPreferences } returns flowOf(UserPreferences())
+            }
+
+            val viewModel = UsageViewModel(
+                observeUsageDashboard = ObserveUsageDashboardUseCase(usageRepo),
+                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                defaultDispatcher = testDispatcher,
+            )
+
+            testScheduler.advanceUntilIdle()
+            val initial = viewModel.uiState.value
+            assertFalse(initial.hasUsagePermission)
+            assertEquals(7, initial.dailyBars.size)
+            assertEquals(5, initial.apps.size)
+            assertEquals(7, initial.totalAppsCount)
+            assertEquals("com.example.app1", initial.apps.first().packageName)
+
+            viewModel.selectSortMode(UsageSortMode.BY_TIME)
+            viewModel.toggleShowAllApps()
+            permissionGranted = true
+            viewModel.refreshPermission()
+            testScheduler.advanceUntilIdle()
+
+            val updated = viewModel.uiState.value
+            assertTrue(updated.hasUsagePermission)
+            assertEquals(UsageSortMode.BY_TIME, updated.sortMode)
+            assertEquals(7, updated.apps.size)
+            assertEquals("com.example.app7", updated.apps.first().packageName)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}

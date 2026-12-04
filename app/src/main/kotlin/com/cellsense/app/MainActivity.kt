@@ -73,7 +73,9 @@ class MainActivity : AppCompatActivity() {
                             .distinctUntilChanged()
                             .collect { tag ->
                                 val desired = LocaleListCompat.forLanguageTags(tag)
-                                if (AppCompatDelegate.getApplicationLocales() != desired) {
+                                val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+                                val normalizedCurrent = if (currentTags == "in") "id" else currentTags
+                                if (normalizedCurrent != tag) {
                                     AppCompatDelegate.setApplicationLocales(desired)
                                 }
                             }

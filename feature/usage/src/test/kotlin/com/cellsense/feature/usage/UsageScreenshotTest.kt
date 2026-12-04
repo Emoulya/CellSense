@@ -1,0 +1,96 @@
+package com.cellsense.feature.usage
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cellsense.core.designsystem.components.DailyBarEntry
+import com.cellsense.core.designsystem.theme.CellSenseTheme
+import com.cellsense.core.designsystem.theme.CellSenseThemeMode
+import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.collections.immutable.persistentListOf
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = RobolectricDeviceQualifiers.Pixel5)
+class UsageScreenshotTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun sampleState(hasPermission: Boolean) = UsageUiState(
+        dailyAvgScreenOnMs = 278 * 60_000L,
+        dailyBars = persistentListOf(
+            DailyBarEntry("Mon", "M", "3 h 18 m", 0.56f),
+            DailyBarEntry("Tue", "T", "4 h 45 m", 0.82f),
+            DailyBarEntry("Wed", "W", "3 h 52 m", 0.66f),
+            DailyBarEntry("Thu", "T", "5 h 48 m", 1.0f),
+            DailyBarEntry("Fri", "F", "4 h 10 m", 0.72f),
+            DailyBarEntry("Sat", "S", "5 h 20 m", 0.92f),
+            DailyBarEntry("Today", "S", "5 h 12 m", 0.90f),
+        ),
+        selectedDayIndex = 6,
+        hasUsagePermission = hasPermission,
+        apps = persistentListOf(
+            UsageAppRowUi("com.google.android.youtube", "YouTube", 112 * 60_000L, 420, 1f, false),
+            UsageAppRowUi("com.instagram.android", "Instagram", 78 * 60_000L, 301, 0.72f, false),
+            UsageAppRowUi("com.android.chrome", "Chrome", 41 * 60_000L, 118, 0.28f, false),
+            UsageAppRowUi("com.cellsense.system", "System & Background", 180 * 60_000L, 96, 0.23f, true),
+        ),
+        totalAppsCount = 4,
+    )
+
+    @Test
+    fun captureUsageDark() {
+        composeRule.setContent {
+            CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
+                UsageScreen(
+                    state = sampleState(hasPermission = true),
+                    onSelectDay = {},
+                    onSelectSortMode = {},
+                    onToggleShowAll = {},
+                    onGrantUsageAccessClick = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage()
+    }
+
+    @Test
+    fun captureUsagePermissionPromptDark() {
+        composeRule.setContent {
+            CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
+                UsageScreen(
+                    state = sampleState(hasPermission = false),
+                    onSelectDay = {},
+                    onSelectSortMode = {},
+                    onToggleShowAll = {},
+                    onGrantUsageAccessClick = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage()
+    }
+
+    @Test
+    fun captureUsageLight() {
+        composeRule.setContent {
+            CellSenseTheme(themeMode = CellSenseThemeMode.LIGHT, reducedMotionOverride = true) {
+                UsageScreen(
+                    state = sampleState(hasPermission = true),
+                    onSelectDay = {},
+                    onSelectSortMode = {},
+                    onToggleShowAll = {},
+                    onGrantUsageAccessClick = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage()
+    }
+}

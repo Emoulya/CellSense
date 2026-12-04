@@ -1,0 +1,29 @@
+package com.cellsense.feature.usage
+
+import androidx.compose.runtime.Immutable
+import com.cellsense.core.designsystem.components.DailyBarEntry
+import com.cellsense.core.model.UsageSortMode
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+
+@Immutable
+data class UsageAppRowUi(
+    val packageName: String,
+    val appLabel: String,
+    val foregroundMs: Long,
+    val measuredMah: Int,
+    val progressFraction: Float,
+    val isSystemOrBackground: Boolean,
+)
+
+@Immutable
+data class UsageUiState(
+    val dailyAvgScreenOnMs: Long = 0L,
+    val dailyBars: ImmutableList<DailyBarEntry> = persistentListOf(),
+    val selectedDayIndex: Int = 6,
+    val sortMode: UsageSortMode = UsageSortMode.BY_BATTERY,
+    val apps: ImmutableList<UsageAppRowUi> = persistentListOf(),
+    val totalAppsCount: Int = 0,
+    val hasUsagePermission: Boolean = false,
+    val showAllApps: Boolean = false,
+)

@@ -124,6 +124,9 @@
     <string name="discharge_screen_off">Layar Mati</string>
     <string name="discharge_battery_level">Level Baterai</string>
     <string name="discharge_no_session">Cabut pengisi daya untuk mulai merekam telemetri pengosongan</string>
+    <string name="discharge_ongoing">Berlangsung</string>
+    <string name="discharge_used_pair">%1$d%% · %2$s</string>
+    <string name="discharge_rate_pair">%1$s%%/jam · %2$s</string>
 
     <!-- Detail Kesehatan -->
     <string name="health_title">Kesehatan</string>
@@ -162,6 +165,7 @@
     <string name="history_charging_sessions">Sesi pengisian</string>
     <string name="history_session_meta">%1$s · rata-rata %2$s</string>
     <string name="history_no_sessions">Belum ada sesi pengisian yang terekam pada rentang ini</string>
+    <string name="history_empty_chart">Mengumpulkan sampel telemetri untuk kurva riwayat</string>
 
     <!-- Penggunaan -->
     <string name="usage_title">Penggunaan</string>
@@ -206,5 +210,15 @@
     <string name="settings_scale_auto">Otomatis</string>
     <string name="settings_scale_ua">µA</string>
     <string name="settings_scale_ma">mA</string>
+    <string name="settings_current_polarity">Polaritas arus</string>
+    <string name="settings_current_polarity_caption">Balikkan jika tanda pengisian dan pengosongan tertukar.</string>
+    <string name="settings_polarity_standard">Standar</string>
+    <string name="settings_polarity_inverted">Terbalik</string>
+    <string name="settings_dual_cell_1x">1x</string>
+    <string name="settings_dual_cell_2x">2x</string>
+    <string name="settings_design_capacity_auto">Otomatis (%1$d mAh)</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_reset_auto">Reset ke Otomatis</string>
     <string name="settings_version_footer">CellSense · Versi %1$s</string>
 </resources>

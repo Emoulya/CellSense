@@ -124,6 +124,9 @@
     <string name="discharge_screen_off">Screen Off</string>
     <string name="discharge_battery_level">Battery Level</string>
     <string name="discharge_no_session">Unplug device to begin recording discharge telemetry</string>
+    <string name="discharge_ongoing">Ongoing</string>
+    <string name="discharge_used_pair">%1$d%% · %2$s</string>
+    <string name="discharge_rate_pair">%1$s%%/h · %2$s</string>
 
     <!-- Health Detail -->
     <string name="health_title">Health</string>
@@ -162,6 +165,7 @@
     <string name="history_charging_sessions">Charging sessions</string>
     <string name="history_session_meta">%1$s · avg %2$s</string>
     <string name="history_no_sessions">No charging sessions recorded in this period yet</string>
+    <string name="history_empty_chart">Collecting telemetry samples for historical curve</string>
 
     <!-- Usage -->
     <string name="usage_title">Usage</string>
@@ -206,5 +210,15 @@
     <string name="settings_scale_auto">Auto</string>
     <string name="settings_scale_ua">µA</string>
     <string name="settings_scale_ma">mA</string>
+    <string name="settings_current_polarity">Current polarity</string>
+    <string name="settings_current_polarity_caption">Flip if charging and discharging signs appear reversed.</string>
+    <string name="settings_polarity_standard">Standard</string>
+    <string name="settings_polarity_inverted">Inverted</string>
+    <string name="settings_dual_cell_1x">1x</string>
+    <string name="settings_dual_cell_2x">2x</string>
+    <string name="settings_design_capacity_auto">Auto (%1$d mAh)</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_reset_auto">Reset to Auto</string>
     <string name="settings_version_footer">CellSense · Version %1$s</string>
 </resources>
