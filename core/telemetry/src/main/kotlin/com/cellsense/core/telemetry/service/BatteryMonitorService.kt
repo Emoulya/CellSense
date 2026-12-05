@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
@@ -69,6 +68,7 @@ class BatteryMonitorService : LifecycleService() {
     override fun onDestroy() {
         lifecycleScope.launch(ioDispatcher) {
             writeBuffer.flush()
+            usageRepository.flushUsageBuffer()
         }
         super.onDestroy()
     }
@@ -119,10 +119,12 @@ class BatteryMonitorService : LifecycleService() {
                 }
                 if (!currentPrefs.isBackgroundMonitorEnabled && !uiActivityMonitor.isUiActive.value) {
                     writeBuffer.flush()
+                    usageRepository.flushUsageBuffer()
                     stopSelf()
                     return@collect
                 }
 
+                uiActivityMonitor.setScreenInteractive(snapshot.isScreenOn)
                 val transition = stateMachine.onSnapshot(snapshot, currentPrefs.calibration)
                 val forceFlush = lastSnapshot == null ||
                     lastSnapshot?.isActivelyCharging != snapshot.isActivelyCharging ||
@@ -158,15 +160,18 @@ class BatteryMonitorService : LifecycleService() {
                 }
 
                 if (transition.intervalDeltaMs > 0L) {
-                    val fgApp = if (snapshot.isScreenOn) foregroundAppSource.getCurrentForegroundApp() else null
-                    usageRepository.recordUsageInterval(
-                        epochDay = LocalDate.now().toEpochDay(),
-                        deltaMs = transition.intervalDeltaMs,
-                        isScreenOn = snapshot.isScreenOn,
-                        drainMah = transition.intervalDrainMah,
-                        foregroundPackage = fgApp?.first,
-                        foregroundLabel = fgApp?.second,
+                    val slices = foregroundAppSource.getForegroundSlices(
+                        startMs = transition.intervalStartMs,
+                        endMs = transition.intervalEndMs,
+                        isScreenOn = transition.wasScreenOn,
                     )
+                    usageRepository.recordUsageSlices(
+                        slices = slices,
+                        totalDrainMah = transition.intervalDrainMah,
+                    )
+                    if (forceFlush) {
+                        usageRepository.flushUsageBuffer()
+                    }
                 }
 
                 if (forceFlush || (snapshot.timestampMs - lastNotificationUpdateMs) >= 15_000L) {

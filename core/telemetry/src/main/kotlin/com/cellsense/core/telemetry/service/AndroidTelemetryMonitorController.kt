@@ -24,6 +24,10 @@ class UiActivityTracker @Inject constructor(
         isUiActive.value = active
         isScreenInteractive.value = powerManager?.isInteractive ?: true
     }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        isScreenInteractive.value = interactive
+    }
 }
 
 @Singleton

@@ -206,6 +206,26 @@ data class AppUsageDrain(
     val isSystemOrBackground: Boolean = false,
 )
 
+data class ForegroundUsageSlice(
+    val epochDay: Long,
+    val packageName: String?,
+    val appLabel: String?,
+    val durationMs: Long,
+    val isScreenOn: Boolean,
+)
+
+data class SystemAppForegroundUsage(
+    val packageName: String,
+    val appLabel: String,
+    val foregroundMs: Long,
+)
+
+data class SystemDailyUsageSummary(
+    val epochDay: Long,
+    val screenOnMs: Long,
+    val apps: List<SystemAppForegroundUsage>,
+)
+
 data class MetricStatistics(
     val average: Double,
     val minimum: Double,

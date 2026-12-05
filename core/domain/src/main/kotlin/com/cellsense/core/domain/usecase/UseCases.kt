@@ -112,19 +112,40 @@ class ObserveUsageDashboardUseCase @Inject constructor(
 ) {
     fun hasUsagePermission(): Boolean = usageRepository.hasUsageAccessPermission()
 
-    operator fun invoke(sortMode: UsageSortMode): Flow<UsageDashboardFeed> = combine(
-        usageRepository.observeDailyScreenUsage(days = 7),
-        usageRepository.observeAppUsageBreakdown(days = 7),
-    ) { daily, apps ->
-        val sortedApps = when (sortMode) {
-            UsageSortMode.BY_BATTERY -> apps.sortedByDescending { it.measuredMah }
-            UsageSortMode.BY_TIME -> apps.sortedByDescending { it.foregroundMs }
+    suspend fun refreshSystemUsage(days: Int = 7) {
+        usageRepository.refreshSystemUsageSnapshot(days)
+    }
+
+    operator fun invoke(
+        sortMode: UsageSortMode,
+        selectedEpochDay: Long? = null,
+    ): Flow<UsageDashboardFeed> {
+        val appsFlow = if (selectedEpochDay != null) {
+            usageRepository.observeAppUsageBreakdownForDay(selectedEpochDay)
+        } else {
+            usageRepository.observeAppUsageBreakdown(days = 7)
         }
-        UsageDashboardFeed(
-            dailyScreenUsage = daily,
-            apps = sortedApps,
-            hasUsagePermission = usageRepository.hasUsageAccessPermission(),
-        )
+        return combine(
+            usageRepository.observeDailyScreenUsage(days = 7),
+            appsFlow,
+        ) { daily, apps ->
+            val sortedApps = when (sortMode) {
+                UsageSortMode.BY_BATTERY -> apps.sortedWith(
+                    compareByDescending<AppUsageDrain> { it.measuredMah > 0.0 }
+                        .thenByDescending { it.measuredMah }
+                        .thenByDescending { it.foregroundMs },
+                )
+                UsageSortMode.BY_TIME -> apps.sortedWith(
+                    compareByDescending<AppUsageDrain> { it.foregroundMs }
+                        .thenByDescending { it.measuredMah },
+                )
+            }
+            UsageDashboardFeed(
+                dailyScreenUsage = daily,
+                apps = sortedApps,
+                hasUsagePermission = usageRepository.hasUsageAccessPermission(),
+            )
+        }
     }
 }
 

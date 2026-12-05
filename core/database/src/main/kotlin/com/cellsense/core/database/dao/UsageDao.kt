@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.cellsense.core.database.entity.AppDrainDailyEntity
 import com.cellsense.core.database.entity.DailyScreenUsageEntity
 import kotlinx.coroutines.flow.Flow
@@ -34,4 +35,15 @@ interface UsageDao {
 
     @Query("DELETE FROM app_drain_daily WHERE epochDay < :olderThanEpochDay")
     suspend fun deleteOldAppDrain(olderThanEpochDay: Long)
+
+    @Transaction
+    suspend fun applyUsageBatch(
+        dailyEntries: List<DailyScreenUsageEntity>,
+        appEntries: List<AppDrainDailyEntity>,
+    ) {
+        dailyEntries.forEach { upsertDailyScreenUsage(it) }
+        if (appEntries.isNotEmpty()) {
+            upsertAppDrain(appEntries)
+        }
+    }
 }

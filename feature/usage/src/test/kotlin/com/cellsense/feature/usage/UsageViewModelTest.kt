@@ -8,8 +8,11 @@ import com.cellsense.core.model.AppUsageDrain
 import com.cellsense.core.model.DailyScreenUsage
 import com.cellsense.core.model.UsageSortMode
 import com.cellsense.core.model.UserPreferences
+import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.runs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
@@ -53,11 +56,27 @@ class UsageViewModelTest {
                 )
             }
 
+            val yesterday = today - 1
+            val yesterdayApps = listOf(
+                AppUsageDrain(
+                    epochDay = yesterday,
+                    packageName = "com.example.yesterday",
+                    appLabel = "Yesterday App",
+                    foregroundMs = 45 * 60_000L,
+                    measuredMah = 220.0,
+                    isSystemOrBackground = false,
+                ),
+            )
+
             var permissionGranted = false
             val usageRepo = mockk<UsageRepository> {
                 every { observeDailyScreenUsage(7) } returns flowOf(daily)
-                every { observeAppUsageBreakdown(7) } returns flowOf(apps)
+                every { observeAppUsageBreakdown(7) } returns flowOf(apps + yesterdayApps)
+                every { observeAppUsageBreakdownForDay(today) } returns flowOf(apps)
+                every { observeAppUsageBreakdownForDay(yesterday) } returns flowOf(yesterdayApps)
+                every { observeAppUsageBreakdownForDay(match { it != today && it != yesterday }) } returns flowOf(emptyList())
                 every { hasUsageAccessPermission() } answers { permissionGranted }
+                coEvery { refreshSystemUsageSnapshot(any()) } just runs
             }
             val settingsRepo = mockk<SettingsRepository> {
                 every { userPreferences } returns flowOf(UserPreferences())
@@ -70,11 +89,12 @@ class UsageViewModelTest {
                 ioDispatcher = testDispatcher,
             )
 
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
             val initial = viewModel.uiState.value
             assertFalse(initial.hasUsagePermission)
             assertEquals(7, initial.dailyBars.size)
+            assertEquals(UsagePeriodScope.SELECTED_DAY, initial.periodScope)
             assertEquals(5, initial.apps.size)
             assertEquals(7, initial.totalAppsCount)
             assertEquals("com.example.app1", initial.apps.first().packageName)
@@ -90,6 +110,22 @@ class UsageViewModelTest {
             assertEquals(UsageSortMode.BY_TIME, updated.sortMode)
             assertEquals(7, updated.apps.size)
             assertEquals("com.example.app7", updated.apps.first().packageName)
+
+            // Tapping yesterday's bar updates App breakdown to yesterday
+            viewModel.selectDay(5)
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.apps.size)
+            assertEquals("com.example.yesterday", viewModel.uiState.value.apps.first().packageName)
+
+            // Toggling period scope to 7 days shows all 8 combined apps
+            viewModel.togglePeriodScope()
+            testScheduler.advanceUntilIdle()
+            assertEquals(UsagePeriodScope.SEVEN_DAYS, viewModel.uiState.value.periodScope)
+            assertEquals(8, viewModel.uiState.value.apps.size)
+
+            collectJob.cancel()
+            testScheduler.advanceTimeBy(5_001L)
+            testScheduler.runCurrent()
         } finally {
             Dispatchers.resetMain()
         }

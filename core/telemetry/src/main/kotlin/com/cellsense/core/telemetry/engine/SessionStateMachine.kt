@@ -25,6 +25,9 @@ class SessionStateMachine(
         val healthMeasurement: HealthMeasurement? = null,
         val intervalDrainMah: Double = 0.0,
         val intervalDeltaMs: Long = 0L,
+        val intervalStartMs: Long = 0L,
+        val intervalEndMs: Long = 0L,
+        val wasScreenOn: Boolean = false,
     )
 
     private var activeCharging: ChargingSession? = initialChargingSession
@@ -68,6 +71,8 @@ class SessionStateMachine(
 
         val rawDtMs = if (prev != null) snapshot.timestampMs - prev.timestampMs else 0L
         val dtMs = if (rawDtMs in 1L..300_000L) rawDtMs else 0L
+        val intervalStartMs = if (prev != null && dtMs > 0L) prev.timestampMs else snapshot.timestampMs
+        val wasScreenOn = prev?.isScreenOn ?: snapshot.isScreenOn
         val dtHours = dtMs / 3_600_000.0
 
         val avgCurrentMa = if (prev != null && dtMs > 0L) {
@@ -94,6 +99,9 @@ class SessionStateMachine(
                     closedDischargeSession = closedDischarge,
                     intervalDrainMah = 0.0,
                     intervalDeltaMs = dtMs,
+                    intervalStartMs = intervalStartMs,
+                    intervalEndMs = snapshot.timestampMs,
+                    wasScreenOn = wasScreenOn,
                 )
             }
 
@@ -166,6 +174,9 @@ class SessionStateMachine(
                 healthMeasurement = fullMeasurement,
                 intervalDrainMah = 0.0,
                 intervalDeltaMs = dtMs,
+                intervalStartMs = intervalStartMs,
+                intervalEndMs = snapshot.timestampMs,
+                wasScreenOn = wasScreenOn,
             )
         } else {
             // Discharging or Not Charging
@@ -246,6 +257,9 @@ class SessionStateMachine(
                 healthMeasurement = healthFromClosed,
                 intervalDrainMah = stepMah,
                 intervalDeltaMs = dtMs,
+                intervalStartMs = intervalStartMs,
+                intervalEndMs = snapshot.timestampMs,
+                wasScreenOn = wasScreenOn,
             )
         }
     }

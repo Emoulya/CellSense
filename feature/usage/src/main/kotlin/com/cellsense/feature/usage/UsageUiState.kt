@@ -6,6 +6,11 @@ import com.cellsense.core.model.UsageSortMode
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
+enum class UsagePeriodScope {
+    SELECTED_DAY,
+    SEVEN_DAYS,
+}
+
 @Immutable
 data class UsageAppRowUi(
     val packageName: String,
@@ -21,6 +26,8 @@ data class UsageUiState(
     val dailyAvgScreenOnMs: Long = 0L,
     val dailyBars: ImmutableList<DailyBarEntry> = persistentListOf(),
     val selectedDayIndex: Int = 6,
+    val periodScope: UsagePeriodScope = UsagePeriodScope.SELECTED_DAY,
+    val selectedDayLabel: String = "",
     val sortMode: UsageSortMode = UsageSortMode.BY_BATTERY,
     val apps: ImmutableList<UsageAppRowUi> = persistentListOf(),
     val totalAppsCount: Int = 0,

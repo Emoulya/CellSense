@@ -9,6 +9,7 @@ import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -89,6 +91,7 @@ fun UsageRoute(
         state = state,
         onSelectDay = viewModel::selectDay,
         onSelectSortMode = viewModel::selectSortMode,
+        onTogglePeriodScope = viewModel::togglePeriodScope,
         onToggleShowAll = viewModel::toggleShowAllApps,
         onGrantUsageAccessClick = { openUsageAccessSettings(context) },
         ioDispatcher = viewModel.ioDispatcher,
@@ -104,6 +107,7 @@ fun UsageScreen(
     onToggleShowAll: () -> Unit,
     onGrantUsageAccessClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onTogglePeriodScope: () -> Unit = {},
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val colors = CellSenseTheme.colors
@@ -262,15 +266,32 @@ fun UsageScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(UiR.string.usage_app_breakdown),
-                    style = CellSenseTheme.typography.sectionTitle,
-                    color = colors.onSurface,
-                    maxLines = 2,
-                    modifier = Modifier
-                        .weight(1f)
-                        .sectionHeading(),
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.usage_app_breakdown),
+                        style = CellSenseTheme.typography.sectionTitle,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        modifier = Modifier.sectionHeading(),
+                    )
+                    val scopeText = if (state.periodScope == UsagePeriodScope.SEVEN_DAYS) {
+                        stringResource(UiR.string.usage_scope_7_days)
+                    } else {
+                        state.selectedDayLabel.ifBlank { stringResource(UiR.string.usage_today) }
+                    }
+                    Text(
+                        text = scopeText,
+                        style = CellSenseTheme.typography.labelStrong,
+                        color = colors.discharge,
+                        modifier = Modifier
+                            .clip(CellSenseTheme.shapes.tile)
+                            .clickable(role = Role.Button, onClick = onTogglePeriodScope)
+                            .padding(vertical = 2.dp),
+                    )
+                }
                 SegmentedPillBar(
                     options = UsageSortMode.entries,
                     selectedOption = state.sortMode,
@@ -405,10 +426,15 @@ private fun AppUsageBreakdownRow(
                         style = CellSenseTheme.typography.label,
                         color = colors.onSurfaceMuted,
                     )
+                    val hasMeasuredMah = row.measuredMah > 0
                     Text(
-                        text = TelemetryFormatters.formatCapacityMah(row.measuredMah),
-                        style = CellSenseTheme.typography.unitStrong,
-                        color = colors.discharge,
+                        text = if (hasMeasuredMah) {
+                            TelemetryFormatters.formatCapacityMah(row.measuredMah)
+                        } else {
+                            stringResource(UiR.string.not_available)
+                        },
+                        style = if (hasMeasuredMah) CellSenseTheme.typography.unitStrong else CellSenseTheme.typography.label,
+                        color = if (hasMeasuredMah) colors.discharge else colors.onSurfaceMuted,
                     )
                 }
             }
@@ -420,13 +446,15 @@ private fun AppUsageBreakdownRow(
                     .clip(CellSenseTheme.shapes.chip)
                     .background(colors.surface),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(row.progressFraction.coerceIn(0.02f, 1f))
-                        .fillMaxHeight()
-                        .clip(CellSenseTheme.shapes.chip)
-                        .background(colors.discharge),
-                )
+                if (row.progressFraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(row.progressFraction.coerceIn(0.02f, 1f))
+                            .fillMaxHeight()
+                            .clip(CellSenseTheme.shapes.chip)
+                            .background(colors.discharge),
+                    )
+                }
             }
         }
     }

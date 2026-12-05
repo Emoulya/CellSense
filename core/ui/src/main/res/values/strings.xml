@@ -185,6 +185,8 @@
     <string name="usage_screen_on_time">Screen on time</string>
     <string name="usage_today">Today</string>
     <string name="usage_app_breakdown">App breakdown</string>
+    <string name="usage_scope_selected_day">%1$s</string>
+    <string name="usage_scope_7_days">Last 7 days</string>
     <string name="usage_sort_battery">By battery</string>
     <string name="usage_sort_time">By time</string>
     <string name="usage_show_all_apps">Show all apps</string>

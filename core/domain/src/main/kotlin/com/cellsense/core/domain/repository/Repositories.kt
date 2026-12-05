@@ -8,10 +8,12 @@ import com.cellsense.core.model.CurrentPolarityMode
 import com.cellsense.core.model.CurrentScaleMode
 import com.cellsense.core.model.DailyScreenUsage
 import com.cellsense.core.model.DischargeSession
+import com.cellsense.core.model.ForegroundUsageSlice
 import com.cellsense.core.model.HealthMeasurement
 import com.cellsense.core.model.HealthSummary
 import com.cellsense.core.model.HistoryRange
 import com.cellsense.core.model.MetricStatistics
+import com.cellsense.core.model.SystemDailyUsageSummary
 import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TemperatureUnit
 import com.cellsense.core.model.ThemePreference
@@ -28,6 +30,15 @@ interface BatteryHardwareSource {
 interface ForegroundAppSource {
     fun hasUsageAccess(): Boolean
     suspend fun getCurrentForegroundApp(): Pair<String, String>?
+    suspend fun getForegroundSlices(
+        startMs: Long,
+        endMs: Long,
+        isScreenOn: Boolean,
+    ): List<ForegroundUsageSlice> = emptyList()
+
+    suspend fun querySystemUsageForDays(
+        epochDays: List<Long>,
+    ): Map<Long, SystemDailyUsageSummary> = emptyMap()
 }
 
 interface TelemetryMonitorController {
@@ -67,7 +78,15 @@ interface SessionRepository {
 interface UsageRepository {
     fun observeDailyScreenUsage(days: Int = 7): Flow<List<DailyScreenUsage>>
     fun observeAppUsageBreakdown(days: Int = 7): Flow<List<AppUsageDrain>>
+    fun observeAppUsageBreakdownForDay(epochDay: Long): Flow<List<AppUsageDrain>> =
+        observeAppUsageBreakdown(days = 7)
     fun hasUsageAccessPermission(): Boolean
+    suspend fun refreshSystemUsageSnapshot(days: Int = 7) {}
+    suspend fun recordUsageSlices(
+        slices: List<ForegroundUsageSlice>,
+        totalDrainMah: Double,
+    ) {}
+    suspend fun flushUsageBuffer() {}
     suspend fun recordUsageInterval(
         epochDay: Long,
         deltaMs: Long,
