@@ -180,6 +180,7 @@ fun HomeScreen(
                 levelPercent = state.levelPercent.toFloat(),
                 fillColor = gaugeFill,
                 accessibilityLabel = "${state.levelPercent}%",
+                isCharging = state.isCharging && !state.isFull,
             )
 
             val statusText = buildHeroStatusText(state)
