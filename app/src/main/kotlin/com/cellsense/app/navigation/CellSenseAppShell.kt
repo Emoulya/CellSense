@@ -1,5 +1,8 @@
 package com.cellsense.app.navigation
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,6 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
@@ -34,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +57,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.cellsense.core.designsystem.theme.CellSenseTheme
+import kotlinx.coroutines.launch
 import com.cellsense.feature.history.HistoryRoute as FeatureHistoryRoute
 import com.cellsense.feature.home.HomeRoute
 import com.cellsense.feature.metrics.ElectricCurrentRoute
@@ -62,7 +70,7 @@ import com.cellsense.feature.settings.SettingsRoute as FeatureSettingsRoute
 import com.cellsense.feature.usage.UsageRoute as FeatureUsageRoute
 import com.cellsense.core.ui.R as UiR
 
-private enum class TopLevelTab(
+internal enum class TopLevelTab(
     val route: CellSenseNavKey,
     val labelRes: Int,
 ) {
@@ -78,9 +86,35 @@ fun CellSenseAppShell(
     modifier: Modifier = Modifier,
 ) {
     val backStack = rememberNavBackStack(HomeRoute)
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { TopLevelTab.entries.size })
+    val coroutineScope = rememberCoroutineScope()
+    val reducedMotion = CellSenseTheme.isReducedMotion
+
     val currentKey = backStack.lastOrNull()
-    val isTopLevel = currentKey in setOf(HomeRoute, HistoryRoute, UsageRoute, SettingsRoute)
+    val isTopLevel = currentKey == HomeRoute
     val colors = CellSenseTheme.colors
+    val selectedTab = TopLevelTab.entries.getOrElse(pagerState.targetPage) { TopLevelTab.HOME }
+
+    fun animateToTab(tab: TopLevelTab) {
+        if (pagerState.currentPage == tab.ordinal) return
+        coroutineScope.launch {
+            if (reducedMotion) {
+                pagerState.scrollToPage(tab.ordinal)
+            } else {
+                pagerState.animateScrollToPage(
+                    page = tab.ordinal,
+                    animationSpec = tween(
+                        durationMillis = 320,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            }
+        }
+    }
+
+    BackHandler(enabled = isTopLevel && pagerState.currentPage != 0) {
+        animateToTab(TopLevelTab.HOME)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -89,17 +123,10 @@ fun CellSenseAppShell(
         bottomBar = {
             if (isTopLevel) {
                 CellSenseBottomNavBar(
-                    selectedRoute = currentKey as? CellSenseNavKey ?: HomeRoute,
+                    selectedRoute = selectedTab.route,
                     isCharging = isCharging,
-                    onTabSelected = { target ->
-                        if (currentKey != target) {
-                            while (backStack.size > 1) {
-                                backStack.removeAt(backStack.lastIndex)
-                            }
-                            if (target != HomeRoute) {
-                                backStack.add(target)
-                            }
-                        }
+                    onTabSelected = { targetRoute ->
+                        TopLevelTab.entries.firstOrNull { it.route == targetRoute }?.let(::animateToTab)
                     },
                 )
             }
@@ -127,13 +154,21 @@ fun CellSenseAppShell(
                 ),
                 entryProvider = entryProvider {
                     entry<HomeRoute> {
-                        HomeRoute(
-                            onOpenTemperature = { backStack.add(TemperatureRoute) },
-                            onOpenVoltage = { backStack.add(VoltageRoute) },
-                            onOpenCurrent = { mode -> backStack.add(CurrentRoute(mode)) },
-                            onOpenWattage = { backStack.add(WattageRoute) },
-                            onOpenDischarge = { backStack.add(DischargeRoute()) },
-                            onOpenHealth = { backStack.add(HealthRoute) },
+                        TopLevelTabsPager(
+                            pagerState = pagerState,
+                            homeContent = {
+                                HomeRoute(
+                                    onOpenTemperature = { backStack.add(TemperatureRoute) },
+                                    onOpenVoltage = { backStack.add(VoltageRoute) },
+                                    onOpenCurrent = { mode -> backStack.add(CurrentRoute(mode)) },
+                                    onOpenWattage = { backStack.add(WattageRoute) },
+                                    onOpenDischarge = { backStack.add(DischargeRoute()) },
+                                    onOpenHealth = { backStack.add(HealthRoute) },
+                                )
+                            },
+                            historyContent = { FeatureHistoryRoute() },
+                            usageContent = { FeatureUsageRoute() },
+                            settingsContent = { FeatureSettingsRoute() },
                         )
                     }
                     entry<HistoryRoute> {
@@ -162,7 +197,9 @@ fun CellSenseAppShell(
                                 while (backStack.size > 1) {
                                     backStack.removeAt(backStack.lastIndex)
                                 }
-                                backStack.add(SettingsRoute)
+                                coroutineScope.launch {
+                                    pagerState.scrollToPage(TopLevelTab.SETTINGS.ordinal)
+                                }
                             },
                         )
                     }
@@ -202,7 +239,31 @@ fun CellSenseAppShell(
 }
 
 @Composable
-private fun CellSenseBottomNavBar(
+internal fun TopLevelTabsPager(
+    pagerState: PagerState,
+    homeContent: @Composable () -> Unit,
+    historyContent: @Composable () -> Unit,
+    usageContent: @Composable () -> Unit,
+    settingsContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier.fillMaxSize(),
+        beyondViewportPageCount = 1,
+        key = { page -> TopLevelTab.entries[page].route.toString() },
+    ) { page ->
+        when (TopLevelTab.entries[page]) {
+            TopLevelTab.HOME -> homeContent()
+            TopLevelTab.HISTORY -> historyContent()
+            TopLevelTab.USAGE -> usageContent()
+            TopLevelTab.SETTINGS -> settingsContent()
+        }
+    }
+}
+
+@Composable
+internal fun CellSenseBottomNavBar(
     selectedRoute: CellSenseNavKey,
     isCharging: Boolean,
     onTabSelected: (CellSenseNavKey) -> Unit,
