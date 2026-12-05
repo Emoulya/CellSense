@@ -49,6 +49,8 @@ class HomeViewModel @Inject constructor(
 
     private val chargeRateEma = EmaFilter(alpha = 0.25)
     private val drainRateEma = EmaFilter(alpha = 0.25)
+    private val timeToFullEma = EmaFilter(alpha = 0.30)
+    private var lastIsChargingState: Boolean? = null
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     private val initialState: HomeUiState = observeLiveBattery.currentOrNull()?.let { snap ->
@@ -132,18 +134,29 @@ class HomeViewModel @Inject constructor(
             historicalScreenOffDrainPctPerHr = avgOffRate,
         )
 
-        val smoothedChargeRate = if (snapshot.isActivelyCharging && rawEstimate.chargeRatePctPerMin > 0f) {
+        val isCharging = snapshot.isActivelyCharging
+        if (lastIsChargingState != null && lastIsChargingState != isCharging) {
+            chargeRateEma.reset()
+            drainRateEma.reset()
+            timeToFullEma.reset()
+        }
+        lastIsChargingState = isCharging
+
+        val smoothedChargeRate = if (isCharging && rawEstimate.chargeRatePctPerMin > 0f) {
             chargeRateEma.update(rawEstimate.chargeRatePctPerMin.toDouble()).toFloat()
         } else {
             rawEstimate.chargeRatePctPerMin
         }
-        val smoothedDrainRate = if (!snapshot.isActivelyCharging && rawEstimate.dischargeRatePctPerHour > 0f) {
+        val smoothedDrainRate = if (!isCharging && rawEstimate.dischargeRatePctPerHour > 0f) {
             drainRateEma.update(rawEstimate.dischargeRatePctPerHour.toDouble()).toFloat()
         } else {
             rawEstimate.dischargeRatePctPerHour
         }
-
-        val isCharging = snapshot.isActivelyCharging
+        val smoothedTimeToFullMs = if (isCharging && snapshot.status != ChargeStatus.FULL && rawEstimate.timeToFullMs != null) {
+            timeToFullEma.update(rawEstimate.timeToFullMs!!.toDouble()).toLong()
+        } else {
+            rawEstimate.timeToFullMs
+        }
         val activeStartMs = if (isCharging) {
             bundle.latestCharging?.startTimeMs ?: (snapshot.timestampMs - 60_000L)
         } else {
@@ -227,7 +240,7 @@ class HomeViewModel @Inject constructor(
             drainRatePctPerHour = smoothedDrainRate,
             speedTier = rawEstimate.chargingSpeedTier,
             drainTier = rawEstimate.drainSpeedTier,
-            timeToFullMs = rawEstimate.timeToFullMs,
+            timeToFullMs = smoothedTimeToFullMs,
             estimatedTotalLifeMs = rawEstimate.estimatedTotalLifeMs,
             estimatedScreenOnLeftMs = rawEstimate.estimatedScreenOnLeftMs,
             healthPercent = health.healthPercent,

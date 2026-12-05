@@ -180,7 +180,7 @@ class AndroidBatteryDataSource @Inject constructor(
         )
 
         val systemChargeRemaining = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && status == ChargeStatus.CHARGING) {
-            batteryManager?.computeChargeTimeRemaining()?.takeIf { it > 0L }
+            batteryManager?.computeChargeTimeRemaining()?.takeIf { it in 1L..MAX_SYSTEM_CHARGE_TIME_MS }
         } else {
             null
         }
@@ -242,5 +242,9 @@ class AndroidBatteryDataSource @Inject constructor(
         BatteryManager.BATTERY_HEALTH_DEAD -> ThermalCondition.DEAD
         BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> ThermalCondition.FAILURE
         else -> ThermalCondition.UNKNOWN
+    }
+
+    companion object {
+        private const val MAX_SYSTEM_CHARGE_TIME_MS = 12 * 3_600_000L
     }
 }

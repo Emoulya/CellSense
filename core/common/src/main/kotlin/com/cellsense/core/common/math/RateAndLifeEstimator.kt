@@ -93,6 +93,10 @@ object LttbDownsampler {
 
 object RateAndLifeEstimator {
 
+    private const val MAX_PLAUSIBLE_CHARGE_TIME_MS = 12 * 3_600_000L
+    private const val MIN_PLAUSIBLE_CHARGE_TIME_MS = 60_000L
+    private const val CV_TAPER_THRESHOLD_PCT = 80
+
     fun estimate(
         currentLevelPct: Int,
         currentMa: Int,
@@ -105,7 +109,6 @@ object RateAndLifeEstimator {
     ): LiveRateEstimate {
         val capMah = effectiveCapacityMah.coerceAtLeast(500).toDouble()
 
-        // Instantaneous current-based rates (% per min charging, % per hr discharging)
         val instChargeRatePctPerMin = if (currentMa > 0) {
             ((currentMa / capMah) * 100.0 / 60.0).toFloat()
         } else {
@@ -114,19 +117,29 @@ object RateAndLifeEstimator {
         val instDrainRatePctPerHr = if (currentMa < 0) {
             ((abs(currentMa) / capMah) * 100.0).toFloat()
         } else {
-            // Smooth slope fallback from recent samples
             computeRecentSlopePctPerHr(recentSamples) ?: historicalScreenOnDrainPctPerHr.toFloat()
         }
 
+        val smoothedChargeMa = computeEffectiveChargeMa(currentMa, recentSamples)
+        val effectiveChargeRatePctPerMin = if (smoothedChargeMa > 0.0) {
+            (smoothedChargeMa / capMah) * 100.0 / 60.0
+        } else {
+            0.0
+        }
+
+        val physicsChargeTimeMs = computePhysicsTimeToFullMs(
+            currentLevelPct = currentLevelPct,
+            chargeRatePctPerMin = effectiveChargeRatePctPerMin,
+        )
+
+        val validSystemMs = systemChargeTimeRemainingMs?.takeIf { sysMs ->
+            isSystemChargeTimePlausible(sysMs = sysMs, physicsMs = physicsChargeTimeMs)
+        }
+
         val chargeTimeMs = when {
-            systemChargeTimeRemainingMs != null && systemChargeTimeRemainingMs > 0L -> systemChargeTimeRemainingMs
-            instChargeRatePctPerMin > 0.02f && currentLevelPct < 100 -> {
-                val remainingPct = (100 - currentLevelPct).toDouble()
-                // Taper factor for CC/CV curve above 80%
-                val taperFactor = if (currentLevelPct >= 80) 1.35 else 1.15
-                ((remainingPct / instChargeRatePctPerMin) * taperFactor * 60_000.0).roundToLong()
-            }
-            else -> null
+            currentLevelPct >= 100 -> null
+            validSystemMs != null -> validSystemMs
+            else -> physicsChargeTimeMs
         }
 
         val activeDrainHr = max(
@@ -135,7 +148,6 @@ object RateAndLifeEstimator {
         ).coerceIn(1.5, 45.0)
         val standbyDrainHr = historicalScreenOffDrainPctPerHr.coerceIn(0.4, 8.0)
 
-        // Blended daily mix assumption (25% screen-on, 75% standby) unless historical ratio overrides
         val blendedDrainHr = (activeDrainHr * 0.25 + standbyDrainHr * 0.75).coerceAtLeast(0.5)
         val totalLifeMs = ((currentLevelPct / blendedDrainHr) * 3_600_000.0).roundToLong()
         val screenOnLeftMs = ((currentLevelPct / activeDrainHr) * 3_600_000.0).roundToLong()
@@ -160,6 +172,67 @@ object RateAndLifeEstimator {
             chargingSpeedTier = speedTier,
             drainSpeedTier = drainTier,
         )
+    }
+
+    private fun computeEffectiveChargeMa(
+        currentMa: Int,
+        recentSamples: List<TelemetrySample>,
+    ): Double {
+        if (currentMa <= 0 && recentSamples.none { it.currentMa > 0 }) return 0.0
+        val latestTs = recentSamples.maxOfOrNull { it.timestampMs }
+            ?: return currentMa.coerceAtLeast(0).toDouble()
+
+        val recentWindow = recentSamples.filter {
+            it.timestampMs >= (latestTs - 30_000L) && it.currentMa > 50
+        }
+        if (recentWindow.isEmpty()) return currentMa.coerceAtLeast(0).toDouble()
+
+        val tail10s = recentWindow.filter { it.timestampMs >= (latestTs - 10_000L) }
+        val earlier = recentWindow.filter { it.timestampMs < (latestTs - 10_000L) }
+        val windowAvg = when {
+            tail10s.isNotEmpty() && earlier.isNotEmpty() -> {
+                tail10s.map { it.currentMa.toDouble() }.average() * 0.65 +
+                    earlier.map { it.currentMa.toDouble() }.average() * 0.35
+            }
+            else -> recentWindow.map { it.currentMa.toDouble() }.average()
+        }
+
+        return if (currentMa > 50) {
+            (currentMa * 0.55) + (windowAvg * 0.45)
+        } else {
+            windowAvg
+        }
+    }
+
+    private fun computePhysicsTimeToFullMs(
+        currentLevelPct: Int,
+        chargeRatePctPerMin: Double,
+    ): Long? {
+        if (currentLevelPct >= 100 || chargeRatePctPerMin <= 0.015) return null
+        val totalMinutes = if (currentLevelPct < CV_TAPER_THRESHOLD_PCT) {
+            val ccPct = (CV_TAPER_THRESHOLD_PCT - currentLevelPct).toDouble()
+            val cvPct = (100 - CV_TAPER_THRESHOLD_PCT).toDouble()
+            ((ccPct / chargeRatePctPerMin) * 1.05) + ((cvPct / chargeRatePctPerMin) * 1.45)
+        } else {
+            val remainingPct = (100 - currentLevelPct).toDouble()
+            // Progressive CC/CV taper factor: 1.40x near 80% softening toward 1.15x near 99%.
+            val taperFactor = 1.15 + ((remainingPct / 20.0) * 0.25)
+            (remainingPct / chargeRatePctPerMin) * taperFactor
+        }
+        return (totalMinutes * 60_000.0)
+            .roundToLong()
+            .coerceIn(60_000L, MAX_PLAUSIBLE_CHARGE_TIME_MS)
+    }
+
+    private fun isSystemChargeTimePlausible(
+        sysMs: Long,
+        physicsMs: Long?,
+    ): Boolean {
+        if (sysMs !in MIN_PLAUSIBLE_CHARGE_TIME_MS..MAX_PLAUSIBLE_CHARGE_TIME_MS) return false
+        if (physicsMs == null) return true
+        val minBound = (physicsMs * 0.4).roundToLong().coerceAtLeast(MIN_PLAUSIBLE_CHARGE_TIME_MS)
+        val maxBound = minOf((physicsMs * 2.2).roundToLong(), physicsMs + 45 * 60_000L)
+        return sysMs in minBound..maxBound
     }
 
     private fun computeRecentSlopePctPerHr(samples: List<TelemetrySample>): Float? {
