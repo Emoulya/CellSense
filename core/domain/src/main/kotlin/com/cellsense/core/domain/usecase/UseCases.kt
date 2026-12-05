@@ -129,3 +129,15 @@ class ObserveLatestSessionsUseCase @Inject constructor(
     fun latestDischarge(): Flow<DischargeSession?> = sessionRepository.observeLatestDischargeSession()
     fun recentDischarges(): Flow<List<DischargeSession>> = sessionRepository.observeRecentCompletedDischarges()
 }
+
+class ObserveChargeHistoryCountUseCase @Inject constructor(
+    private val sessionRepository: SessionRepository,
+) {
+    operator fun invoke(): Flow<Int> = sessionRepository.observeChargingSessionCount()
+}
+
+class ClearChargeHistoryUseCase @Inject constructor(
+    private val sessionRepository: SessionRepository,
+) {
+    suspend operator fun invoke() = sessionRepository.clearChargeHistory()
+}

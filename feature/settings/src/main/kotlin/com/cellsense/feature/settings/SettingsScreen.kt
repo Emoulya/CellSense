@@ -3,6 +3,7 @@ package com.cellsense.feature.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,15 +19,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,18 +65,44 @@ fun SettingsRoute(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    SettingsScreen(
-        state = state,
-        onSelectLanguage = viewModel::selectLanguage,
-        onSelectTemperatureUnit = viewModel::selectTemperatureUnit,
-        onSelectTheme = viewModel::selectTheme,
-        onToggleBackgroundMonitor = viewModel::toggleBackgroundMonitor,
-        onSetDesignCapacityOverride = viewModel::setDesignCapacityOverride,
-        onSelectDualCellMultiplier = viewModel::selectDualCellMultiplier,
-        onSelectCurrentScaleMode = viewModel::selectCurrentScaleMode,
-        onSelectCurrentPolarityMode = viewModel::selectCurrentPolarityMode,
-        modifier = modifier,
-    )
+    val snackbarHostState = remember { SnackbarHostState() }
+    val clearedMessage = stringResource(UiR.string.settings_clear_done)
+    val colors = CellSenseTheme.colors
+
+    LaunchedEffect(Unit) {
+        viewModel.uiEvent.collect { event ->
+            when (event) {
+                SettingsEvent.ChargeHistoryCleared -> snackbarHostState.showSnackbar(clearedMessage)
+            }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        SettingsScreen(
+            state = state,
+            onSelectLanguage = viewModel::selectLanguage,
+            onSelectTemperatureUnit = viewModel::selectTemperatureUnit,
+            onSelectTheme = viewModel::selectTheme,
+            onToggleBackgroundMonitor = viewModel::toggleBackgroundMonitor,
+            onSetDesignCapacityOverride = viewModel::setDesignCapacityOverride,
+            onSelectDualCellMultiplier = viewModel::selectDualCellMultiplier,
+            onSelectCurrentScaleMode = viewModel::selectCurrentScaleMode,
+            onSelectCurrentPolarityMode = viewModel::selectCurrentPolarityMode,
+            onClearChargeHistory = viewModel::clearChargeHistory,
+        )
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = colors.surfaceRaised,
+                contentColor = colors.onSurface,
+            )
+        }
+    }
 }
 
 @Composable
@@ -84,6 +116,7 @@ fun SettingsScreen(
     onSelectDualCellMultiplier: (Int) -> Unit,
     onSelectCurrentScaleMode: (CurrentScaleMode) -> Unit,
     onSelectCurrentPolarityMode: (CurrentPolarityMode) -> Unit,
+    onClearChargeHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = CellSenseTheme.colors
@@ -91,6 +124,7 @@ fun SettingsScreen(
     val prefs = state.preferences
     val scrollState = rememberScrollState()
     var showCapacityDialog by remember { mutableStateOf(false) }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     val langLabels = mapOf(
         AppLanguage.INDONESIAN to stringResource(UiR.string.settings_lang_id),
@@ -329,6 +363,64 @@ fun SettingsScreen(
         }
         LabOutlineDivider()
 
+        // History & Data Section
+        Text(
+            text = stringResource(UiR.string.settings_data_section),
+            style = CellSenseTheme.typography.sectionTitle,
+            color = colors.onSurface,
+            modifier = Modifier
+                .padding(top = 24.dp, bottom = 4.dp)
+                .sectionHeading(),
+        )
+
+        val hasChargeSessions = state.chargeSessionCount > 0
+        val countBadgeText = if (hasChargeSessions) {
+            stringResource(UiR.string.settings_clear_charge_history_count, state.chargeSessionCount)
+        } else {
+            stringResource(UiR.string.settings_clear_charge_history_empty)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = spacing.touchTarget)
+                .clickable(enabled = hasChargeSessions) { showClearHistoryDialog = true }
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.settings_clear_charge_history),
+                    style = CellSenseTheme.typography.body,
+                    color = if (hasChargeSessions) colors.negative else colors.onSurfaceMuted,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = countBadgeText,
+                        style = CellSenseTheme.typography.label,
+                        color = colors.onSurfaceMuted,
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        tint = if (hasChargeSessions) colors.negative else colors.onSurfaceMuted,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(UiR.string.settings_clear_charge_history_caption),
+                style = CellSenseTheme.typography.label,
+                color = colors.onSurfaceMuted,
+            )
+        }
+        LabOutlineDivider()
+
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
@@ -350,6 +442,16 @@ fun SettingsScreen(
             onResetAuto = {
                 onSetDesignCapacityOverride(null)
                 showCapacityDialog = false
+            },
+        )
+    }
+
+    if (showClearHistoryDialog) {
+        ClearChargeHistoryDialog(
+            onDismiss = { showClearHistoryDialog = false },
+            onConfirm = {
+                showClearHistoryDialog = false
+                onClearChargeHistory()
             },
         )
     }
@@ -460,6 +562,49 @@ private fun DesignCapacityDialog(
                         color = colors.onSurfaceMuted,
                     )
                 }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ClearChargeHistoryDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colors = CellSenseTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        titleContentColor = colors.onSurface,
+        textContentColor = colors.onSurfaceMuted,
+        title = {
+            Text(
+                text = stringResource(UiR.string.settings_clear_confirm_title),
+                style = CellSenseTheme.typography.sectionTitle,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(UiR.string.settings_clear_confirm_body),
+                style = CellSenseTheme.typography.body,
+                color = colors.onSurfaceMuted,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(UiR.string.settings_clear_confirm_action),
+                    color = colors.negative,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(UiR.string.action_cancel),
+                    color = colors.onSurfaceMuted,
+                )
             }
         },
     )

@@ -1,6 +1,10 @@
 package com.cellsense.feature.settings
 
+import app.cash.turbine.test
+import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.usecase.ClearChargeHistoryUseCase
+import com.cellsense.core.domain.usecase.ObserveChargeHistoryCountUseCase
 import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.AppLanguage
 import com.cellsense.core.model.CurrentPolarityMode
@@ -27,11 +31,12 @@ import org.junit.Test
 class SettingsViewModelTest {
 
     @Test
-    fun `SettingsViewModel persists preference and calibration changes`() = runTest {
+    fun `SettingsViewModel persists preference calibration changes and clears charge history`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
         try {
             val prefsFlow = MutableStateFlow(UserPreferences())
+            val sessionCountFlow = MutableStateFlow(4)
             val repo = mockk<SettingsRepository> {
                 every { userPreferences } returns prefsFlow
                 coEvery { setLanguage(any()) } answers {
@@ -63,15 +68,24 @@ class SettingsViewModelTest {
                     prefsFlow.value = prefsFlow.value.copy(calibration = cal.copy(currentPolarityMode = firstArg()))
                 }
             }
+            val sessionRepo = mockk<SessionRepository> {
+                every { observeChargingSessionCount() } returns sessionCountFlow
+                coEvery { clearChargeHistory() } answers {
+                    sessionCountFlow.value = 0
+                }
+            }
 
             val viewModel = SettingsViewModel(
                 observeUserPreferences = ObserveUserPreferencesUseCase(repo),
+                observeChargeHistoryCount = ObserveChargeHistoryCountUseCase(sessionRepo),
+                clearChargeHistoryUseCase = ClearChargeHistoryUseCase(sessionRepo),
                 settingsRepository = repo,
                 defaultDispatcher = testDispatcher,
             )
 
             testScheduler.advanceUntilIdle()
             assertEquals(AppLanguage.ENGLISH, viewModel.uiState.value.preferences.language)
+            assertEquals(4, viewModel.uiState.value.chargeSessionCount)
 
             viewModel.selectLanguage(AppLanguage.INDONESIAN)
             viewModel.selectTemperatureUnit(TemperatureUnit.FAHRENHEIT)
@@ -93,8 +107,17 @@ class SettingsViewModelTest {
             assertEquals(CurrentScaleMode.MILLIAMPS, updated.calibration.currentScaleMode)
             assertEquals(CurrentPolarityMode.INVERTED, updated.calibration.currentPolarityMode)
 
+            viewModel.uiEvent.test {
+                viewModel.clearChargeHistory()
+                testScheduler.advanceUntilIdle()
+                assertEquals(SettingsEvent.ChargeHistoryCleared, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            assertEquals(0, viewModel.uiState.value.chargeSessionCount)
+
             coVerify { repo.setLanguage(AppLanguage.INDONESIAN) }
             coVerify { repo.setDesignCapacityOverride(4_500) }
+            coVerify { sessionRepo.clearChargeHistory() }
         } finally {
             Dispatchers.resetMain()
         }

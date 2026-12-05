@@ -220,5 +220,14 @@
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_reset_auto">Reset to Auto</string>
+    <string name="settings_data_section">History &amp; Data</string>
+    <string name="settings_clear_charge_history">Clear charge history</string>
+    <string name="settings_clear_charge_history_caption">Deletes saved charging sessions and charging bands from History.</string>
+    <string name="settings_clear_charge_history_count">%1$d sessions</string>
+    <string name="settings_clear_charge_history_empty">No saved sessions</string>
+    <string name="settings_clear_confirm_title">Clear charge history?</string>
+    <string name="settings_clear_confirm_body">All recorded charging sessions will be permanently removed from History. Live readings, usage data, and calibration settings remain unchanged.</string>
+    <string name="settings_clear_confirm_action">Clear</string>
+    <string name="settings_clear_done">Charge history cleared</string>
     <string name="settings_version_footer">CellSense · Version %1$s</string>
 </resources>

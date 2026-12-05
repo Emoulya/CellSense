@@ -90,6 +90,34 @@ class SessionStateMachineTest {
         assertEquals(0, offStep.updatedDischargeSession?.screenOffDropPct)
     }
 
+    @Test
+    fun `clearOngoingChargingSession suppresses recreation until charger unplugs`() {
+        val sm = SessionStateMachine()
+        val initial = sm.onSnapshot(
+            snapshot(0L, 50, 2_000_000L, 8_000, 2_500_000L, ChargeStatus.CHARGING, isScreenOn = true),
+            calibration,
+        )
+        assertNotNull(initial.updatedChargingSession)
+
+        sm.clearOngoingChargingSession()
+
+        val whileStillPlugged = sm.onSnapshot(
+            snapshot(10_000L, 51, 2_000_000L, 8_000, 2_520_000L, ChargeStatus.CHARGING, isScreenOn = true),
+            calibration,
+        )
+        assertNull(whileStillPlugged.updatedChargingSession)
+
+        sm.onSnapshot(
+            snapshot(20_000L, 51, -500_000L, -2_000, 2_520_000L, ChargeStatus.DISCHARGING, isScreenOn = true),
+            calibration,
+        )
+        val afterReplug = sm.onSnapshot(
+            snapshot(30_000L, 51, 2_000_000L, 8_000, 2_525_000L, ChargeStatus.CHARGING, isScreenOn = true),
+            calibration,
+        )
+        assertNotNull(afterReplug.updatedChargingSession)
+    }
+
     private fun snapshot(
         ts: Long,
         level: Int,

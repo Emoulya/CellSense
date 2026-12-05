@@ -28,6 +28,12 @@ interface SessionDao {
     @Query("SELECT * FROM charging_sessions WHERE startTimeMs >= :sinceMs ORDER BY startTimeMs DESC")
     fun observeChargingSessionsSince(sinceMs: Long): Flow<List<ChargingSessionEntity>>
 
+    @Query("SELECT COUNT(*) FROM charging_sessions")
+    fun observeChargingSessionCount(): Flow<Int>
+
+    @Query("DELETE FROM charging_sessions")
+    suspend fun clearAllChargingSessions()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDischargeSession(session: DischargeSessionEntity): Long
 

@@ -28,7 +28,7 @@ class SettingsScreenshotTest {
         composeRule.setContent {
             CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
                 SettingsScreen(
-                    state = SettingsUiState(preferences = UserPreferences()),
+                    state = SettingsUiState(preferences = UserPreferences(), chargeSessionCount = 6),
                     onSelectLanguage = {},
                     onSelectTemperatureUnit = {},
                     onSelectTheme = {},
@@ -37,6 +37,7 @@ class SettingsScreenshotTest {
                     onSelectDualCellMultiplier = {},
                     onSelectCurrentScaleMode = {},
                     onSelectCurrentPolarityMode = {},
+                    onClearChargeHistory = {},
                 )
             }
         }
@@ -48,7 +49,7 @@ class SettingsScreenshotTest {
         composeRule.setContent {
             CellSenseTheme(themeMode = CellSenseThemeMode.LIGHT, reducedMotionOverride = true) {
                 SettingsScreen(
-                    state = SettingsUiState(preferences = UserPreferences()),
+                    state = SettingsUiState(preferences = UserPreferences(), chargeSessionCount = 6),
                     onSelectLanguage = {},
                     onSelectTemperatureUnit = {},
                     onSelectTheme = {},
@@ -57,6 +58,7 @@ class SettingsScreenshotTest {
                     onSelectDualCellMultiplier = {},
                     onSelectCurrentScaleMode = {},
                     onSelectCurrentPolarityMode = {},
+                    onClearChargeHistory = {},
                 )
             }
         }

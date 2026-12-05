@@ -17,9 +17,12 @@ import com.cellsense.core.model.HistoryRange
 import com.cellsense.core.model.ThermalCondition
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import javax.inject.Inject
@@ -34,6 +37,9 @@ class DefaultSessionRepository @Inject constructor(
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : SessionRepository {
 
+    private val _chargeHistoryEpoch = MutableStateFlow(0L)
+    override val chargeHistoryEpoch: Flow<Long> = _chargeHistoryEpoch.asStateFlow()
+
     override fun observeLatestChargingSession(): Flow<ChargingSession?> =
         sessionDao.observeLatestChargingSession().map { it?.toDomain() }
 
@@ -42,6 +48,9 @@ class DefaultSessionRepository @Inject constructor(
         return sessionDao.observeChargingSessionsSince(sinceMs)
             .map { list -> list.map { it.toDomain() } }
     }
+
+    override fun observeChargingSessionCount(): Flow<Int> =
+        sessionDao.observeChargingSessionCount()
 
     override fun observeLatestDischargeSession(): Flow<DischargeSession?> =
         sessionDao.observeLatestDischargeSession().map { it?.toDomain() }
@@ -105,6 +114,11 @@ class DefaultSessionRepository @Inject constructor(
             sessionDao.updateChargingSession(entity)
             session.id
         }
+    }
+
+    override suspend fun clearChargeHistory() = withContext(ioDispatcher) {
+        sessionDao.clearAllChargingSessions()
+        _chargeHistoryEpoch.update { it + 1L }
     }
 
     override suspend fun getOngoingDischargeSession(): DischargeSession? = withContext(ioDispatcher) {

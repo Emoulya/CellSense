@@ -35,6 +35,17 @@ class SessionStateMachine(
     private var dischargeTempSamples = 0
     private var dischargeTempSumC = 0.0
     private var fullHealthRecordedForSession = false
+    private var suppressChargingUntilDisconnect = false
+
+    fun clearOngoingChargingSession() {
+        activeCharging = null
+        chargingPowerSamples = 0
+        chargingPowerSumWatts = 0.0
+        fullHealthRecordedForSession = false
+        if (previousSnapshot?.isActivelyCharging == true) {
+            suppressChargingUntilDisconnect = true
+        }
+    }
 
     fun attachChargingSessionId(id: Long) {
         if (id > 0L) {
@@ -76,6 +87,14 @@ class SessionStateMachine(
                 activeDischarge = null
                 dischargeTempSamples = 0
                 dischargeTempSumC = 0.0
+            }
+
+            if (suppressChargingUntilDisconnect) {
+                return TransitionResult(
+                    closedDischargeSession = closedDischarge,
+                    intervalDrainMah = 0.0,
+                    intervalDeltaMs = dtMs,
+                )
             }
 
             val currentCharging = activeCharging
@@ -150,6 +169,7 @@ class SessionStateMachine(
             )
         } else {
             // Discharging or Not Charging
+            suppressChargingUntilDisconnect = false
             var closedCharging: ChargingSession? = null
             var healthFromClosed: HealthMeasurement? = null
             activeCharging?.let { ongoing ->

@@ -45,8 +45,10 @@ interface BatteryTelemetryRepository {
 }
 
 interface SessionRepository {
+    val chargeHistoryEpoch: Flow<Long>
     fun observeLatestChargingSession(): Flow<ChargingSession?>
     fun observeChargingSessions(historyRange: HistoryRange): Flow<List<ChargingSession>>
+    fun observeChargingSessionCount(): Flow<Int>
     fun observeLatestDischargeSession(): Flow<DischargeSession?>
     fun observeDischargeSession(sessionId: Long?): Flow<DischargeSession?>
     fun observeRecentCompletedDischarges(): Flow<List<DischargeSession>>
@@ -54,6 +56,7 @@ interface SessionRepository {
 
     suspend fun getOngoingChargingSession(): ChargingSession?
     suspend fun saveChargingSession(session: ChargingSession): Long
+    suspend fun clearChargeHistory()
     suspend fun getOngoingDischargeSession(): DischargeSession?
     suspend fun saveDischargeSession(session: DischargeSession): Long
     suspend fun saveHealthMeasurement(measurement: HealthMeasurement): Long

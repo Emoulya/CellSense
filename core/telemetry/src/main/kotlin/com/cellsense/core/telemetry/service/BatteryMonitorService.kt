@@ -102,13 +102,21 @@ class BatteryMonitorService : LifecycleService() {
 
             var lastSnapshot: BatterySnapshot? = null
             var lastSessionSaveMs = 0L
+            var observedHistoryEpoch: Long? = null
 
             combine(
                 hardwareSource.observeLiveSnapshots(intervalFlow),
                 preferencesDataSource.userPreferences,
-            ) { snapshot, currentPrefs ->
-                snapshot to currentPrefs
-            }.collect { (snapshot, currentPrefs) ->
+                sessionRepository.chargeHistoryEpoch,
+            ) { snapshot, currentPrefs, historyEpoch ->
+                Triple(snapshot, currentPrefs, historyEpoch)
+            }.collect { (snapshot, currentPrefs, historyEpoch) ->
+                if (observedHistoryEpoch == null) {
+                    observedHistoryEpoch = historyEpoch
+                } else if (historyEpoch != observedHistoryEpoch) {
+                    observedHistoryEpoch = historyEpoch
+                    stateMachine.clearOngoingChargingSession()
+                }
                 if (!currentPrefs.isBackgroundMonitorEnabled && !uiActivityMonitor.isUiActive.value) {
                     writeBuffer.flush()
                     stopSelf()
