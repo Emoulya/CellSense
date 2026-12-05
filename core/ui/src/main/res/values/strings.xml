@@ -181,15 +181,28 @@
 
     <!-- Usage -->
     <string name="usage_title">Usage</string>
+    <string name="usage_overview">OVERVIEW</string>
+    <string name="usage_screen_activity">SCREEN ACTIVITY</string>
     <string name="usage_daily_avg">Daily average, last 7 days</string>
-    <string name="usage_screen_on_time">Screen on time</string>
+    <string name="usage_daily_avg_inline">7-day avg · %1$s</string>
+    <string name="usage_screen_on_time">Daily screen time</string>
     <string name="usage_today">Today</string>
+    <string name="usage_scope_daily">Daily</string>
+    <string name="usage_scope_all">7 days</string>
+    <string name="usage_day_summary">Day summary</string>
+    <string name="usage_period_summary">Period summary</string>
+    <string name="usage_summary_screen_on">Screen on</string>
+    <string name="usage_summary_battery_used">Battery used</string>
+    <string name="usage_summary_apps">Active apps</string>
+    <string name="usage_app_activity">APP ACTIVITY</string>
     <string name="usage_app_breakdown">App breakdown</string>
     <string name="usage_scope_selected_day">%1$s</string>
     <string name="usage_scope_7_days">Last 7 days</string>
+    <string name="usage_app_share_meta">%1$s · %2$d%% of screen</string>
     <string name="usage_sort_battery">By battery</string>
     <string name="usage_sort_time">By time</string>
     <string name="usage_show_all_apps">Show all apps</string>
+    <string name="usage_show_all_count">Show all (%1$d)</string>
     <string name="usage_show_less">Show top apps</string>
     <string name="usage_permission_title">Grant Usage Access for Foreground App Attribution</string>
     <string name="usage_permission_body">CellSense correlates foreground app windows with fuel-gauge current draw. No network data is sent anywhere.</string>

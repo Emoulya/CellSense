@@ -181,15 +181,28 @@
 
     <!-- Penggunaan -->
     <string name="usage_title">Penggunaan</string>
+    <string name="usage_overview">RINGKASAN</string>
+    <string name="usage_screen_activity">AKTIVITAS LAYAR</string>
     <string name="usage_daily_avg">Rata-rata harian, 7 hari terakhir</string>
-    <string name="usage_screen_on_time">Waktu layar aktif</string>
+    <string name="usage_daily_avg_inline">Rata-rata 7 hari · %1$s</string>
+    <string name="usage_screen_on_time">Waktu layar harian</string>
     <string name="usage_today">Hari ini</string>
+    <string name="usage_scope_daily">Harian</string>
+    <string name="usage_scope_all">7 hari</string>
+    <string name="usage_day_summary">Ringkasan hari</string>
+    <string name="usage_period_summary">Ringkasan periode</string>
+    <string name="usage_summary_screen_on">Layar aktif</string>
+    <string name="usage_summary_battery_used">Daya terpakai</string>
+    <string name="usage_summary_apps">Aplikasi aktif</string>
+    <string name="usage_app_activity">AKTIVITAS APLIKASI</string>
     <string name="usage_app_breakdown">Rincian aplikasi</string>
     <string name="usage_scope_selected_day">%1$s</string>
     <string name="usage_scope_7_days">7 hari terakhir</string>
+    <string name="usage_app_share_meta">%1$s · %2$d%% layar</string>
     <string name="usage_sort_battery">Per baterai</string>
     <string name="usage_sort_time">Per waktu</string>
     <string name="usage_show_all_apps">Tampilkan semua aplikasi</string>
+    <string name="usage_show_all_count">Semua (%1$d)</string>
     <string name="usage_show_less">Tampilkan aplikasi teratas</string>
     <string name="usage_permission_title">Berikan Akses Penggunaan untuk Atribusi Aplikasi</string>
     <string name="usage_permission_body">CellSense mencocokkan jendela foreground aplikasi dengan arus fuel gauge secara lokal tanpa mengirim data ke mana pun.</string>

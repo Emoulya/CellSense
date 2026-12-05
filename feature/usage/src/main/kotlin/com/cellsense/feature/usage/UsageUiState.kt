@@ -19,11 +19,15 @@ data class UsageAppRowUi(
     val measuredMah: Int,
     val progressFraction: Float,
     val isSystemOrBackground: Boolean,
+    val screenSharePercent: Int = 0,
 )
 
 @Immutable
 data class UsageUiState(
     val dailyAvgScreenOnMs: Long = 0L,
+    val selectedScreenOnMs: Long = 0L,
+    val selectedDrainMah: Int = 0,
+    val activeAppsCount: Int = 0,
     val dailyBars: ImmutableList<DailyBarEntry> = persistentListOf(),
     val selectedDayIndex: Int = 6,
     val periodScope: UsagePeriodScope = UsagePeriodScope.SELECTED_DAY,

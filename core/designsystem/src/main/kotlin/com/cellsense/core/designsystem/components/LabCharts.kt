@@ -897,7 +897,7 @@ fun DailyBarChart(
                                 .fillMaxWidth()
                                 .fillMaxHeight(entry.fraction.coerceIn(0.06f, 1f))
                                 .clip(CellSenseTheme.shapes.barTop)
-                                .background(barColor.copy(alpha = if (isSelected) 1f else 0.6f)),
+                                .background(barColor.copy(alpha = if (isSelected) 1f else 0.42f)),
                         )
                     }
                 }

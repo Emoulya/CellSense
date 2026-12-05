@@ -101,6 +101,10 @@ class UsageViewModel @Inject constructor(
         sortMode.value = mode
     }
 
+    fun selectPeriodScope(scope: UsagePeriodScope) {
+        periodScope.value = scope
+    }
+
     fun togglePeriodScope() {
         periodScope.value = if (periodScope.value == UsagePeriodScope.SELECTED_DAY) {
             UsagePeriodScope.SEVEN_DAYS
@@ -163,9 +167,26 @@ class UsageViewModel @Inject constructor(
 
         val clampedIdx = if (bars.isEmpty()) 0 else selectedIdx.coerceIn(0, bars.lastIndex)
         val selectedDayLabel = bars.getOrNull(clampedIdx)?.dayLabel.orEmpty()
+        val selectedEntry = dailyEntries.getOrNull(clampedIdx)
+        val selectedScreenOnMs = if (scope == UsagePeriodScope.SEVEN_DAYS) {
+            dailyEntries.sumOf { it.screenOnMs }
+        } else {
+            selectedEntry?.screenOnMs ?: 0L
+        }
+        val selectedDrainMah = if (scope == UsagePeriodScope.SEVEN_DAYS) {
+            dailyEntries.sumOf { it.totalDrainMah }.roundToInt()
+        } else {
+            (selectedEntry?.totalDrainMah ?: 0.0).roundToInt()
+        }
+        val activeAppsCount = feed.apps.count { !it.isSystemOrBackground && it.foregroundMs > 0L }
 
         val maxMah = feed.apps.maxOfOrNull { it.measuredMah }?.takeIf { it > 0.0 } ?: 1.0
         val maxAppMs = feed.apps.maxOfOrNull { it.foregroundMs.toDouble() }?.takeIf { it > 0.0 } ?: 1.0
+        val totalUserScreenMs = feed.apps
+            .sumOf { it.foregroundMs }
+            .takeIf { it > 0L }
+            ?: selectedScreenOnMs.takeIf { it > 0L }
+            ?: 1L
 
         val allAppRows = feed.apps.map { app ->
             val fraction = when (sortMode) {
@@ -180,6 +201,9 @@ class UsageViewModel @Inject constructor(
                     0f
                 }
             }
+            val sharePct = ((app.foregroundMs.toDouble() / totalUserScreenMs.toDouble()) * 100.0)
+                .roundToInt()
+                .coerceIn(0, 100)
             UsageAppRowUi(
                 packageName = app.packageName,
                 appLabel = app.appLabel,
@@ -187,6 +211,7 @@ class UsageViewModel @Inject constructor(
                 measuredMah = app.measuredMah.roundToInt(),
                 progressFraction = fraction,
                 isSystemOrBackground = app.isSystemOrBackground,
+                screenSharePercent = sharePct,
             )
         }
 
@@ -194,6 +219,9 @@ class UsageViewModel @Inject constructor(
 
         return UsageUiState(
             dailyAvgScreenOnMs = avgScreenOnMs,
+            selectedScreenOnMs = selectedScreenOnMs,
+            selectedDrainMah = selectedDrainMah,
+            activeAppsCount = activeAppsCount,
             dailyBars = bars,
             selectedDayIndex = clampedIdx,
             periodScope = scope,

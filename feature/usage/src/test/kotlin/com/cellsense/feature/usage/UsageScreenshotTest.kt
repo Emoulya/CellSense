@@ -26,6 +26,9 @@ class UsageScreenshotTest {
 
     private fun sampleState(hasPermission: Boolean) = UsageUiState(
         dailyAvgScreenOnMs = 278 * 60_000L,
+        selectedScreenOnMs = 312 * 60_000L,
+        selectedDrainMah = 935,
+        activeAppsCount = 3,
         dailyBars = persistentListOf(
             DailyBarEntry("Mon", "M", "3 h 18 m", 0.56f),
             DailyBarEntry("Tue", "T", "4 h 45 m", 0.82f),
@@ -36,12 +39,13 @@ class UsageScreenshotTest {
             DailyBarEntry("Today", "S", "5 h 12 m", 0.90f),
         ),
         selectedDayIndex = 6,
+        selectedDayLabel = "Today",
         hasUsagePermission = hasPermission,
         apps = persistentListOf(
-            UsageAppRowUi("com.google.android.youtube", "YouTube", 112 * 60_000L, 420, 1f, false),
-            UsageAppRowUi("com.instagram.android", "Instagram", 78 * 60_000L, 301, 0.72f, false),
-            UsageAppRowUi("com.android.chrome", "Chrome", 41 * 60_000L, 118, 0.28f, false),
-            UsageAppRowUi("com.cellsense.system", "System & Background", 180 * 60_000L, 96, 0.23f, true),
+            UsageAppRowUi("com.google.android.youtube", "YouTube", 112 * 60_000L, 420, 1f, false, 36),
+            UsageAppRowUi("com.instagram.android", "Instagram", 78 * 60_000L, 301, 0.72f, false, 25),
+            UsageAppRowUi("com.android.chrome", "Chrome", 41 * 60_000L, 118, 0.28f, false, 13),
+            UsageAppRowUi("com.cellsense.system", "System & Background", 18 * 60_000L, 96, 0.23f, true, 6),
         ),
         totalAppsCount = 4,
     )
