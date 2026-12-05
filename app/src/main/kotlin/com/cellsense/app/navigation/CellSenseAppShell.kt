@@ -1,8 +1,12 @@
 package com.cellsense.app.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -138,6 +142,7 @@ fun CellSenseAppShell(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val detailDurationMs = if (reducedMotion) 0 else DETAIL_SLIDE_DURATION_MS
             NavDisplay(
                 modifier = Modifier
                     .widthIn(max = 520.dp)
@@ -148,6 +153,9 @@ fun CellSenseAppShell(
                         backStack.removeAt(backStack.lastIndex)
                     }
                 },
+                transitionSpec = { detailPushTransform(detailDurationMs) },
+                popTransitionSpec = { detailPopTransform(detailDurationMs) },
+                predictivePopTransitionSpec = { _ -> detailPopTransform(detailDurationMs) },
                 entryDecorators = listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
@@ -350,3 +358,25 @@ internal fun CellSenseBottomNavBar(
         }
     }
 }
+
+private const val DETAIL_SLIDE_DURATION_MS = 350
+
+internal fun detailPushTransform(durationMs: Int): ContentTransform = ContentTransform(
+    targetContentEnter = slideInHorizontally(
+        animationSpec = tween(durationMillis = durationMs, easing = EaseOut),
+    ) { width -> width },
+    initialContentExit = slideOutHorizontally(
+        animationSpec = tween(durationMillis = durationMs, easing = EaseOut),
+    ) { width -> -width },
+    targetContentZIndex = 1f,
+)
+
+internal fun detailPopTransform(durationMs: Int): ContentTransform = ContentTransform(
+    targetContentEnter = slideInHorizontally(
+        animationSpec = tween(durationMillis = durationMs, easing = EaseOut),
+    ) { width -> -width },
+    initialContentExit = slideOutHorizontally(
+        animationSpec = tween(durationMillis = durationMs, easing = EaseOut),
+    ) { width -> width },
+    targetContentZIndex = 0f,
+)

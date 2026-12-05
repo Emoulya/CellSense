@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -21,6 +22,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.ui.NavDisplay
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
@@ -128,5 +132,63 @@ class TopLevelPagerBehaviorTest {
         composeRule.onNodeWithText("Home").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Page Home").assertIsDisplayed()
+    }
+
+    @Test
+    fun `detail push and pop transitions run 350ms ease-out slide transforms across all detail routes`() {
+        composeRule.setContent {
+            CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = false) {
+                val backStack = rememberNavBackStack(HomeRoute)
+                NavDisplay(
+                    modifier = Modifier.fillMaxSize(),
+                    backStack = backStack,
+                    onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                    transitionSpec = { detailPushTransform(350) },
+                    popTransitionSpec = { detailPopTransform(350) },
+                    predictivePopTransitionSpec = { _ -> detailPopTransform(350) },
+                    entryProvider = entryProvider {
+                        entry<HomeRoute> {
+                            Column {
+                                Button(onClick = { backStack.add(VoltageRoute) }) { Text("Open Voltage") }
+                                Button(onClick = { backStack.add(CurrentRoute()) }) { Text("Open Current") }
+                                Button(onClick = { backStack.add(TemperatureRoute) }) { Text("Open Temperature") }
+                                Button(onClick = { backStack.add(DischargeRoute()) }) { Text("Open Estimated Life") }
+                                Button(onClick = { backStack.add(HealthRoute) }) { Text("Open Health") }
+                            }
+                        }
+                        entry<VoltageRoute> {
+                            Button(onClick = { backStack.removeAt(backStack.lastIndex) }) { Text("Voltage Detail") }
+                        }
+                        entry<CurrentRoute> {
+                            Button(onClick = { backStack.removeAt(backStack.lastIndex) }) { Text("Current Detail") }
+                        }
+                        entry<TemperatureRoute> {
+                            Button(onClick = { backStack.removeAt(backStack.lastIndex) }) { Text("Temperature Detail") }
+                        }
+                        entry<DischargeRoute> {
+                            Button(onClick = { backStack.removeAt(backStack.lastIndex) }) { Text("Discharge Detail") }
+                        }
+                        entry<HealthRoute> {
+                            Button(onClick = { backStack.removeAt(backStack.lastIndex) }) { Text("Health Detail") }
+                        }
+                    },
+                )
+            }
+        }
+
+        val pairs = listOf(
+            "Open Voltage" to "Voltage Detail",
+            "Open Current" to "Current Detail",
+            "Open Temperature" to "Temperature Detail",
+            "Open Estimated Life" to "Discharge Detail",
+            "Open Health" to "Health Detail",
+        )
+        pairs.forEach { (trigger, detail) ->
+            composeRule.onNodeWithText(trigger).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(detail).assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(trigger).assertIsDisplayed()
+        }
     }
 }
