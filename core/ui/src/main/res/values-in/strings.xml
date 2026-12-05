@@ -173,8 +173,8 @@
     <string name="usage_screen_on_time">Waktu layar aktif</string>
     <string name="usage_today">Hari ini</string>
     <string name="usage_app_breakdown">Rincian aplikasi</string>
-    <string name="usage_sort_battery">Berdasarkan baterai</string>
-    <string name="usage_sort_time">Berdasarkan waktu</string>
+    <string name="usage_sort_battery">Per baterai</string>
+    <string name="usage_sort_time">Per waktu</string>
     <string name="usage_show_all_apps">Tampilkan semua aplikasi</string>
     <string name="usage_show_less">Tampilkan aplikasi teratas</string>
     <string name="usage_permission_title">Berikan Akses Penggunaan untuk Atribusi Aplikasi</string>

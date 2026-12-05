@@ -259,14 +259,17 @@ fun UsageScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = spacing.itemGap),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(UiR.string.usage_app_breakdown),
                     style = CellSenseTheme.typography.sectionTitle,
                     color = colors.onSurface,
-                    modifier = Modifier.sectionHeading(),
+                    maxLines = 2,
+                    modifier = Modifier
+                        .weight(1f)
+                        .sectionHeading(),
                 )
                 SegmentedPillBar(
                     options = UsageSortMode.entries,
