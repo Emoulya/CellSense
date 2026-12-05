@@ -22,7 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -82,23 +84,19 @@ class MetricsViewModelsTest {
             )
             val telemetryRepo = mockk<BatteryTelemetryRepository> {
                 every { liveSnapshot } returns MutableStateFlow(sampleSnapshot())
+                every { currentSnapshot } returns null
+                every { getRecentRingSamples(any()) } returns emptyList()
                 every { observeSamples(any()) } returns flowOf(samples)
-                coEvery { computeStatistics(any(), any()) } answers {
-                    val list = firstArg<List<TelemetrySample>>()
-                    val selector = secondArg<(TelemetrySample) -> Double>()
-                    val values = list.map(selector)
-                    MetricStatistics(values.average(), values.min(), values.max(), values.size)
-                }
             }
 
             val viewModel = ElectricCurrentViewModel(
                 initialMode = CurrentDirectionMode.CHARGING,
                 observeLiveBattery = ObserveLiveBatteryUseCase(telemetryRepo),
                 observeMetricWindow = ObserveMetricWindowUseCase(telemetryRepo),
-                telemetryRepository = telemetryRepo,
                 defaultDispatcher = testDispatcher,
             )
 
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
             assertEquals(CurrentDirectionMode.CHARGING, viewModel.uiState.value.mode)
             assertEquals(2_100, viewModel.uiState.value.currentMa)
@@ -127,13 +125,9 @@ class MetricsViewModelsTest {
             )
             val telemetryRepo = mockk<BatteryTelemetryRepository> {
                 every { liveSnapshot } returns MutableStateFlow(sampleSnapshot(tempDeciC = 352))
+                every { currentSnapshot } returns null
+                every { getRecentRingSamples(any()) } returns emptyList()
                 every { observeSamples(any()) } returns flowOf(samples)
-                coEvery { computeStatistics(any(), any()) } answers {
-                    val list = firstArg<List<TelemetrySample>>()
-                    val selector = secondArg<(TelemetrySample) -> Double>()
-                    val values = list.map(selector)
-                    MetricStatistics(values.average(), values.min(), values.max(), values.size)
-                }
             }
             val settingsRepo = mockk<SettingsRepository> {
                 every { userPreferences } returns flowOf(UserPreferences(temperatureUnit = TemperatureUnit.FAHRENHEIT))
@@ -143,10 +137,10 @@ class MetricsViewModelsTest {
                 observeLiveBattery = ObserveLiveBatteryUseCase(telemetryRepo),
                 observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
                 observeMetricWindow = ObserveMetricWindowUseCase(telemetryRepo),
-                telemetryRepository = telemetryRepo,
                 defaultDispatcher = testDispatcher,
             )
 
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
             assertEquals(TemperatureUnit.FAHRENHEIT, viewModel.uiState.value.preferredUnit)
             assertEquals(35.2f, viewModel.uiState.value.tempCelsius, 0.01f)

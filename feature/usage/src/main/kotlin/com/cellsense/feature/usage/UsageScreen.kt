@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.provider.Settings
+import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,7 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +63,7 @@ import com.cellsense.core.model.UsageSortMode
 import com.cellsense.core.ui.accessibility.sectionHeading
 import com.cellsense.core.ui.format.TelemetryFormatters
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.cellsense.core.ui.R as UiR
@@ -70,9 +75,14 @@ fun UsageRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var skipInitialResume by remember { mutableStateOf(true) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshPermission()
+        if (skipInitialResume) {
+            skipInitialResume = false
+        } else {
+            viewModel.refreshPermission()
+        }
     }
 
     UsageScreen(
@@ -81,6 +91,7 @@ fun UsageRoute(
         onSelectSortMode = viewModel::selectSortMode,
         onToggleShowAll = viewModel::toggleShowAllApps,
         onGrantUsageAccessClick = { openUsageAccessSettings(context) },
+        ioDispatcher = viewModel.ioDispatcher,
         modifier = modifier,
     )
 }
@@ -93,6 +104,7 @@ fun UsageScreen(
     onToggleShowAll: () -> Unit,
     onGrantUsageAccessClick: () -> Unit,
     modifier: Modifier = Modifier,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val colors = CellSenseTheme.colors
     val spacing = CellSenseTheme.spacing
@@ -287,7 +299,7 @@ fun UsageScreen(
                 if (index == 0) {
                     LabOutlineDivider()
                 }
-                AppUsageBreakdownRow(row = row)
+                AppUsageBreakdownRow(row = row, ioDispatcher = ioDispatcher)
                 LabOutlineDivider()
             }
 
@@ -319,11 +331,15 @@ fun UsageScreen(
 }
 
 @Composable
-private fun AppUsageBreakdownRow(row: UsageAppRowUi) {
+private fun AppUsageBreakdownRow(
+    row: UsageAppRowUi,
+    ioDispatcher: CoroutineDispatcher,
+) {
     val colors = CellSenseTheme.colors
     val iconBitmap = rememberAppIconBitmap(
         packageName = row.packageName,
         isSystemOrBackground = row.isSystemOrBackground,
+        ioDispatcher = ioDispatcher,
     )
     val displayTitle = if (row.isSystemOrBackground) {
         stringResource(UiR.string.usage_system_background)
@@ -413,18 +429,36 @@ private fun AppUsageBreakdownRow(row: UsageAppRowUi) {
     }
 }
 
+private object AppIconBitmapCache {
+    private val cache = LruCache<String, ImageBitmap>(64)
+
+    fun get(packageName: String): ImageBitmap? = cache.get(packageName)
+
+    fun put(packageName: String, bitmap: ImageBitmap) {
+        cache.put(packageName, bitmap)
+    }
+}
+
 @Composable
 private fun rememberAppIconBitmap(
     packageName: String,
     isSystemOrBackground: Boolean,
+    ioDispatcher: CoroutineDispatcher,
 ): ImageBitmap? {
     val context = LocalContext.current
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, packageName, isSystemOrBackground) {
+    val cached = remember(packageName, isSystemOrBackground) {
+        if (isSystemOrBackground) null else AppIconBitmapCache.get(packageName)
+    }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cached, packageName, isSystemOrBackground) {
         if (isSystemOrBackground) {
             value = null
             return@produceState
         }
-        value = withContext(Dispatchers.IO) {
+        AppIconBitmapCache.get(packageName)?.let { hit ->
+            value = hit
+            return@produceState
+        }
+        val loaded = withContext(ioDispatcher) {
             runCatching {
                 val drawable = context.packageManager.getApplicationIcon(packageName)
                 val sizePx = 72
@@ -435,6 +469,10 @@ private fun rememberAppIconBitmap(
                 bmp.asImageBitmap()
             }.getOrNull()
         }
+        if (loaded != null) {
+            AppIconBitmapCache.put(packageName, loaded)
+        }
+        value = loaded
     }
     return bitmap
 }

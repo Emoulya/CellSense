@@ -19,7 +19,9 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -73,6 +75,7 @@ class SessionsViewModelTest {
                 defaultDispatcher = testDispatcher,
             )
 
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
             val state = viewModel.uiState.value
             assertTrue(state.hasSession)
@@ -122,6 +125,7 @@ class SessionsViewModelTest {
                 defaultDispatcher = testDispatcher,
             )
 
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
             val state = viewModel.uiState.value
             assertEquals(91, state.healthPercent)

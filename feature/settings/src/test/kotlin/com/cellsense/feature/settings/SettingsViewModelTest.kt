@@ -20,7 +20,9 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -83,6 +85,7 @@ class SettingsViewModelTest {
                 defaultDispatcher = testDispatcher,
             )
 
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
             assertEquals(AppLanguage.ENGLISH, viewModel.uiState.value.preferences.language)
             assertEquals(4, viewModel.uiState.value.chargeSessionCount)
@@ -95,6 +98,7 @@ class SettingsViewModelTest {
             viewModel.selectDualCellMultiplier(2)
             viewModel.selectCurrentScaleMode(CurrentScaleMode.MILLIAMPS)
             viewModel.selectCurrentPolarityMode(CurrentPolarityMode.INVERTED)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
 
             val updated = viewModel.uiState.value.preferences
@@ -109,7 +113,8 @@ class SettingsViewModelTest {
 
             viewModel.uiEvent.test {
                 viewModel.clearChargeHistory()
-                testScheduler.advanceUntilIdle()
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            testScheduler.advanceUntilIdle()
                 assertEquals(SettingsEvent.ChargeHistoryCleared, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }

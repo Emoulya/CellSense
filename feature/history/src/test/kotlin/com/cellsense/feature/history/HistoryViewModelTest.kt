@@ -18,7 +18,9 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -79,6 +81,7 @@ class HistoryViewModelTest {
                 defaultDispatcher = testDispatcher,
             )
 
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
             val initial = viewModel.uiState.value
             assertEquals(HistoryRange.SEVEN_DAYS, initial.range)
@@ -99,6 +102,9 @@ class HistoryViewModelTest {
             testScheduler.advanceUntilIdle()
             assertEquals(HistoryRange.ONE_MONTH, viewModel.uiState.value.range)
             assertTrue(viewModel.uiState.value.xLabels.size == 5)
+            collectJob.cancel()
+            testScheduler.advanceTimeBy(5_001L)
+            testScheduler.runCurrent()
         } finally {
             Dispatchers.resetMain()
         }

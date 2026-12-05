@@ -15,7 +15,6 @@ import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
 import com.cellsense.core.model.ChargingSession
-import com.cellsense.core.model.CurrentDirectionMode
 import com.cellsense.core.model.DischargeSession
 import com.cellsense.core.model.HealthSummary
 import com.cellsense.core.model.TelemetrySample
@@ -26,14 +25,11 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -51,18 +47,36 @@ class HomeViewModel @Inject constructor(
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
-    val uiState: StateFlow<HomeUiState> field = MutableStateFlow(HomeUiState())
-
-    val uiEvent: SharedFlow<HomeEvent> field = MutableSharedFlow(
-        replay = 0,
-        extraBufferCapacity = 1,
-    )
-
     private val chargeRateEma = EmaFilter(alpha = 0.25)
     private val drainRateEma = EmaFilter(alpha = 0.25)
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
-    init {
+    private val initialState: HomeUiState = observeLiveBattery.currentOrNull()?.let { snap ->
+        buildUiState(
+            snapshot = snap,
+            prefs = UserPreferences(),
+            health = HealthSummary(
+                estimatedCapacityMah = 5_000,
+                designCapacityMah = 5_000,
+                healthPercent = 100,
+                tier = com.cellsense.core.model.BatteryHealthTier.CALIBRATING,
+                chargeCycles = 0,
+                measuredAtPct = snap.levelPercent,
+                lastMeasuredTimeMs = null,
+                validSessionCount = 0,
+                reportedCondition = snap.healthCondition,
+                historyTrend = emptyList(),
+            ),
+            bundle = SessionBundle(
+                latestCharging = null,
+                latestDischarge = null,
+                recentDischarges = emptyList(),
+                samples = observeMetricWindow.recentRingSamples(TimeRange.SIX_HOURS),
+            ),
+        )
+    } ?: HomeUiState()
+
+    val uiState: StateFlow<HomeUiState> = run {
         val baseFlow = combine(
             observeLiveBattery(),
             observeUserPreferences(),
@@ -84,37 +98,11 @@ class HomeViewModel @Inject constructor(
             buildUiState(snapshot, prefs, health, bundle)
         }
             .flowOn(defaultDispatcher)
-            .onEach { next -> uiState.value = next }
-            .launchIn(viewModelScope)
-    }
-
-    fun onTemperatureClick() {
-        uiEvent.tryEmit(HomeEvent.OpenTemperature)
-    }
-
-    fun onVoltageClick() {
-        uiEvent.tryEmit(HomeEvent.OpenVoltage)
-    }
-
-    fun onCurrentClick() {
-        val mode = if (uiState.value.isCharging) {
-            CurrentDirectionMode.CHARGING
-        } else {
-            CurrentDirectionMode.DISCHARGING
-        }
-        uiEvent.tryEmit(HomeEvent.OpenCurrent(mode))
-    }
-
-    fun onWattageClick() {
-        uiEvent.tryEmit(HomeEvent.OpenWattage)
-    }
-
-    fun onDischargeClick() {
-        uiEvent.tryEmit(HomeEvent.OpenDischarge)
-    }
-
-    fun onHealthClick() {
-        uiEvent.tryEmit(HomeEvent.OpenHealth)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+                initialValue = initialState,
+            )
     }
 
     private fun buildUiState(

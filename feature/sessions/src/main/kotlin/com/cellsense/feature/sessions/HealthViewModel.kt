@@ -14,12 +14,11 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -53,13 +52,10 @@ class HealthViewModel @Inject constructor(
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
-    val uiState: StateFlow<HealthUiState> field = MutableStateFlow(HealthUiState())
-
-    init {
-        combine(
-            observeHealthSummary(),
-            observeUserPreferences(),
-        ) { summary, prefs ->
+    val uiState: StateFlow<HealthUiState> = combine(
+        observeHealthSummary(),
+        observeUserPreferences(),
+    ) { summary, prefs ->
             val locale = Locale.forLanguageTag(prefs.language.tag)
             val zone = ZoneId.systemDefault()
             val dtFmt = DateTimeFormatter.ofPattern("d MMM, HH:mm", locale)
@@ -119,7 +115,9 @@ class HealthViewModel @Inject constructor(
             )
         }
             .flowOn(defaultDispatcher)
-            .onEach { next -> uiState.value = next }
-            .launchIn(viewModelScope)
-    }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+                initialValue = HealthUiState(),
+            )
 }

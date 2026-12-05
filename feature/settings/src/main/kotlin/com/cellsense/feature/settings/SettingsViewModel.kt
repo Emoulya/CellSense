@@ -17,13 +17,12 @@ import com.cellsense.core.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -47,28 +46,26 @@ class SettingsViewModel @Inject constructor(
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
-    val uiState: StateFlow<SettingsUiState> field = MutableStateFlow(SettingsUiState())
-
     val uiEvent: SharedFlow<SettingsEvent> field = MutableSharedFlow(
         replay = 0,
         extraBufferCapacity = 1,
     )
 
-    init {
-        combine(
-            observeUserPreferences(),
-            observeChargeHistoryCount(),
-        ) { prefs, sessionCount ->
-            SettingsUiState(
-                preferences = prefs,
-                chargeSessionCount = sessionCount,
-                versionName = uiState.value.versionName,
-            )
-        }
-            .flowOn(defaultDispatcher)
-            .onEach { next -> uiState.value = next }
-            .launchIn(viewModelScope)
+    val uiState: StateFlow<SettingsUiState> = combine(
+        observeUserPreferences(),
+        observeChargeHistoryCount(),
+    ) { prefs, sessionCount ->
+        SettingsUiState(
+            preferences = prefs,
+            chargeSessionCount = sessionCount,
+        )
     }
+        .flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            initialValue = SettingsUiState(),
+        )
 
     fun selectLanguage(language: AppLanguage) {
         viewModelScope.launch { settingsRepository.setLanguage(language) }

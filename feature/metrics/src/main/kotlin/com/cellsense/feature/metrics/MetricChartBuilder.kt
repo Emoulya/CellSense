@@ -1,6 +1,7 @@
 package com.cellsense.feature.metrics
 
 import com.cellsense.core.designsystem.components.ChartPoint
+import com.cellsense.core.model.MetricStatistics
 import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TimeRange
 import kotlinx.collections.immutable.ImmutableList
@@ -90,5 +91,27 @@ internal object MetricChartBuilder {
                 "0$hSuffix",
             )
         }
+    }
+
+    inline fun computeStatistics(
+        samples: List<TelemetrySample>,
+        valueSelector: (TelemetrySample) -> Double,
+    ): MetricStatistics? {
+        if (samples.isEmpty()) return null
+        var sum = 0.0
+        var minVal = Double.POSITIVE_INFINITY
+        var maxVal = Double.NEGATIVE_INFINITY
+        samples.forEach { sample ->
+            val v = valueSelector(sample)
+            sum += v
+            if (v < minVal) minVal = v
+            if (v > maxVal) maxVal = v
+        }
+        return MetricStatistics(
+            average = sum / samples.size,
+            minimum = minVal,
+            maximum = maxVal,
+            sampleCount = samples.size,
+        )
     }
 }

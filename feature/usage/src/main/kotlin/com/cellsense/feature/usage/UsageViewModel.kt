@@ -3,6 +3,7 @@ package com.cellsense.feature.usage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
+import com.cellsense.core.common.di.IoDispatcher
 import com.cellsense.core.designsystem.components.DailyBarEntry
 import com.cellsense.core.domain.usecase.ObserveUsageDashboardUseCase
 import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
@@ -14,12 +15,12 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -29,41 +30,39 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class UsageViewModel @Inject constructor(
-    observeUsageDashboard: ObserveUsageDashboardUseCase,
+    private val observeUsageDashboard: ObserveUsageDashboardUseCase,
     observeUserPreferences: ObserveUserPreferencesUseCase,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    @IoDispatcher val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
-
-    val uiState: StateFlow<UsageUiState> field = MutableStateFlow(UsageUiState())
 
     private val sortMode = MutableStateFlow(UsageSortMode.BY_BATTERY)
     private val selectedDayIndex = MutableStateFlow(6)
     private val showAllApps = MutableStateFlow(false)
-    private val refreshTick = MutableStateFlow(0)
+    private val hasUsagePermission = MutableStateFlow(observeUsageDashboard.hasUsagePermission())
 
-    init {
-        val dashboardFlow = combine(sortMode, refreshTick) { mode, _ -> mode }
-            .flatMapLatest { mode -> observeUsageDashboard(mode) }
-
-        combine(
-            dashboardFlow,
-            sortMode,
-            selectedDayIndex,
-            showAllApps,
-            observeUserPreferences(),
-        ) { feed, mode, selectedIdx, expandAll, prefs ->
-            buildUiState(
-                feed = feed,
-                sortMode = mode,
-                selectedIdx = selectedIdx,
-                expandAll = expandAll,
-                languageTag = prefs.language.tag,
-            )
-        }
-            .flowOn(defaultDispatcher)
-            .onEach { next -> uiState.value = next }
-            .launchIn(viewModelScope)
+    val uiState: StateFlow<UsageUiState> = combine(
+        sortMode.flatMapLatest { mode -> observeUsageDashboard(mode) },
+        sortMode,
+        selectedDayIndex,
+        showAllApps,
+        combine(observeUserPreferences(), hasUsagePermission, ::Pair),
+    ) { feed, mode, selectedIdx, expandAll, (prefs, permissionGranted) ->
+        buildUiState(
+            feed = feed,
+            sortMode = mode,
+            selectedIdx = selectedIdx,
+            expandAll = expandAll,
+            languageTag = prefs.language.tag,
+            hasPermission = permissionGranted,
+        )
     }
+        .flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            initialValue = UsageUiState(hasUsagePermission = hasUsagePermission.value),
+        )
 
     fun selectDay(index: Int) {
         selectedDayIndex.value = index
@@ -78,7 +77,7 @@ class UsageViewModel @Inject constructor(
     }
 
     fun refreshPermission() {
-        refreshTick.value += 1
+        hasUsagePermission.value = observeUsageDashboard.hasUsagePermission()
     }
 
     private fun buildUiState(
@@ -87,6 +86,7 @@ class UsageViewModel @Inject constructor(
         selectedIdx: Int,
         expandAll: Boolean,
         languageTag: String,
+        hasPermission: Boolean,
     ): UsageUiState {
         val locale = Locale.forLanguageTag(languageTag)
         val today = LocalDate.now()
@@ -147,7 +147,7 @@ class UsageViewModel @Inject constructor(
             sortMode = sortMode,
             apps = visibleApps.toImmutableList(),
             totalAppsCount = allAppRows.size,
-            hasUsagePermission = feed.hasUsagePermission,
+            hasUsagePermission = hasPermission,
             showAllApps = expandAll,
         )
     }

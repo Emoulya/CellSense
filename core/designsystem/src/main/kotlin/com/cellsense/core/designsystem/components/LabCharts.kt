@@ -145,25 +145,50 @@ fun LabLineChart(
         yMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f
     }
 
-    var activePlotRange by remember { mutableStateOf(0f..1f) }
     val interactionModifier = if (onPointScrubbed != null && points.isNotEmpty()) {
         Modifier
-            .pointerInput(points, activePlotRange) {
+            .pointerInput(points, yAxisPosition, maxYLabelWidthPx) {
+                val axisPadPx = 8.dp.toPx()
+                val edgePadPx = 8.dp.toPx()
+                val plotLeft = if (yAxisPosition == ChartAxisPosition.LEFT && maxYLabelWidthPx > 0f) {
+                    maxYLabelWidthPx + axisPadPx
+                } else {
+                    edgePadPx
+                }
+                val plotRight = (
+                    if (yAxisPosition == ChartAxisPosition.RIGHT && maxYLabelWidthPx > 0f) {
+                        size.width - maxYLabelWidthPx - axisPadPx
+                    } else {
+                        size.width - edgePadPx
+                    }
+                    ).coerceAtLeast(plotLeft + 10f)
+                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
                 detectTapGestures { offset ->
-                    val fraction = ((offset.x - activePlotRange.start) /
-                        (activePlotRange.endInclusive - activePlotRange.start).coerceAtLeast(1f))
-                        .coerceIn(0f, 1f)
+                    val fraction = ((offset.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
                     onPointScrubbed(findNearestPointIndex(points, fraction))
                 }
             }
-            .pointerInput(points, activePlotRange) {
+            .pointerInput(points, yAxisPosition, maxYLabelWidthPx) {
+                val axisPadPx = 8.dp.toPx()
+                val edgePadPx = 8.dp.toPx()
+                val plotLeft = if (yAxisPosition == ChartAxisPosition.LEFT && maxYLabelWidthPx > 0f) {
+                    maxYLabelWidthPx + axisPadPx
+                } else {
+                    edgePadPx
+                }
+                val plotRight = (
+                    if (yAxisPosition == ChartAxisPosition.RIGHT && maxYLabelWidthPx > 0f) {
+                        size.width - maxYLabelWidthPx - axisPadPx
+                    } else {
+                        size.width - edgePadPx
+                    }
+                    ).coerceAtLeast(plotLeft + 10f)
+                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
                 detectHorizontalDragGestures(
                     onDragEnd = { onPointScrubbed(null) },
                     onDragCancel = { onPointScrubbed(null) },
                 ) { change, _ ->
-                    val fraction = ((change.position.x - activePlotRange.start) /
-                        (activePlotRange.endInclusive - activePlotRange.start).coerceAtLeast(1f))
-                        .coerceIn(0f, 1f)
+                    val fraction = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
                     onPointScrubbed(findNearestPointIndex(points, fraction))
                 }
             }
@@ -198,7 +223,6 @@ fun LabLineChart(
         val plotBottom = (size.height - bottomPad).coerceAtLeast(plotTop + 10f)
         val plotWidth = plotRight - plotLeft
         val plotHeight = plotBottom - plotTop
-        activePlotRange = plotLeft..plotRight
 
         val gridCount = yLabels.size.coerceAtLeast(2)
         val gridAlpha = if (dashedGrid) 0.25f else 0.40f
@@ -554,25 +578,29 @@ fun HistoryBandChart(
     }
     val maxYWidth = remember(yMeasured) { yMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f }
 
-    var plotRange by remember { mutableStateOf(0f..1f) }
-
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(chartHeight)
-            .pointerInput(points, plotRange) {
+            .pointerInput(points, maxYWidth) {
+                val axisPad = 8.dp.toPx()
+                val plotLeft = maxYWidth + axisPad
+                val plotRight = (size.width - 4.dp.toPx()).coerceAtLeast(plotLeft + 20f)
+                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
                 detectTapGestures { offset ->
                     if (points.isEmpty()) return@detectTapGestures
-                    val frac = ((offset.x - plotRange.start) /
-                        (plotRange.endInclusive - plotRange.start).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val frac = ((offset.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
                     onPointSelected(findNearestPointIndex(points, frac))
                 }
             }
-            .pointerInput(points, plotRange) {
+            .pointerInput(points, maxYWidth) {
+                val axisPad = 8.dp.toPx()
+                val plotLeft = maxYWidth + axisPad
+                val plotRight = (size.width - 4.dp.toPx()).coerceAtLeast(plotLeft + 20f)
+                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
                 detectHorizontalDragGestures { change, _ ->
                     if (points.isEmpty()) return@detectHorizontalDragGestures
-                    val frac = ((change.position.x - plotRange.start) /
-                        (plotRange.endInclusive - plotRange.start).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val frac = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
                     onPointSelected(findNearestPointIndex(points, frac))
                 }
             }
@@ -585,7 +613,6 @@ fun HistoryBandChart(
         val plotBottom = (size.height - with(density) { 24.dp.toPx() }).coerceAtLeast(plotTop + 10f)
         val plotWidth = plotRight - plotLeft
         val plotHeight = plotBottom - plotTop
-        plotRange = plotLeft..plotRight
 
         // Charging period vertical bands (14% opacity)
         chargingBands.forEach { band ->

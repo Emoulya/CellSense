@@ -27,6 +27,7 @@ class ObserveLiveBatteryUseCase @Inject constructor(
     private val telemetryRepository: BatteryTelemetryRepository,
 ) {
     operator fun invoke(): Flow<BatterySnapshot> = telemetryRepository.liveSnapshot
+    fun currentOrNull(): BatterySnapshot? = telemetryRepository.currentSnapshot
 }
 
 class ObserveUserPreferencesUseCase @Inject constructor(
@@ -40,6 +41,9 @@ class ObserveMetricWindowUseCase @Inject constructor(
 ) {
     operator fun invoke(timeRange: TimeRange): Flow<List<TelemetrySample>> =
         telemetryRepository.observeSamples(timeRange)
+
+    fun recentRingSamples(timeRange: TimeRange): List<TelemetrySample> =
+        telemetryRepository.getRecentRingSamples(timeRange)
 }
 
 data class HistoryFeed(
@@ -106,6 +110,8 @@ data class UsageDashboardFeed(
 class ObserveUsageDashboardUseCase @Inject constructor(
     private val usageRepository: UsageRepository,
 ) {
+    fun hasUsagePermission(): Boolean = usageRepository.hasUsageAccessPermission()
+
     operator fun invoke(sortMode: UsageSortMode): Flow<UsageDashboardFeed> = combine(
         usageRepository.observeDailyScreenUsage(days = 7),
         usageRepository.observeAppUsageBreakdown(days = 7),

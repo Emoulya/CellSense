@@ -2,8 +2,8 @@ package com.cellsense.app.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -43,8 +43,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,12 +62,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.cellsense.core.designsystem.theme.CellSenseTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
 import com.cellsense.feature.history.HistoryRoute as FeatureHistoryRoute
 import com.cellsense.feature.home.HomeRoute
 import com.cellsense.feature.metrics.ElectricCurrentRoute
@@ -93,22 +103,23 @@ fun CellSenseAppShell(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { TopLevelTab.entries.size })
     val coroutineScope = rememberCoroutineScope()
     val reducedMotion = CellSenseTheme.isReducedMotion
-
-    val currentKey = backStack.lastOrNull()
-    val isTopLevel = currentKey == HomeRoute
     val colors = CellSenseTheme.colors
-    val selectedTab = TopLevelTab.entries.getOrElse(pagerState.targetPage) { TopLevelTab.HOME }
 
     fun animateToTab(tab: TopLevelTab) {
-        if (pagerState.currentPage == tab.ordinal) return
+        val current = pagerState.currentPage
+        if (current == tab.ordinal) return
         coroutineScope.launch {
             if (reducedMotion) {
                 pagerState.scrollToPage(tab.ordinal)
             } else {
+                val distance = tab.ordinal - current
+                if (abs(distance) > 1) {
+                    pagerState.scrollToPage(tab.ordinal - distance.sign)
+                }
                 pagerState.animateScrollToPage(
                     page = tab.ordinal,
                     animationSpec = tween(
-                        durationMillis = 320,
+                        durationMillis = DETAIL_SLIDE_DURATION_MS,
                         easing = FastOutSlowInEasing,
                     ),
                 )
@@ -116,62 +127,62 @@ fun CellSenseAppShell(
         }
     }
 
-    BackHandler(enabled = isTopLevel && pagerState.currentPage != 0) {
-        animateToTab(TopLevelTab.HOME)
+    fun navigateTo(key: CellSenseNavKey) {
+        if (backStack.lastOrNull() != key) {
+            backStack.add(key)
+        }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = colors.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (isTopLevel) {
-                CellSenseBottomNavBar(
-                    selectedRoute = selectedTab.route,
-                    isCharging = isCharging,
-                    onTabSelected = { targetRoute ->
-                        TopLevelTab.entries.firstOrNull { it.route == targetRoute }?.let(::animateToTab)
-                    },
-                )
-            }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            val detailDurationMs = if (reducedMotion) 0 else DETAIL_SLIDE_DURATION_MS
-            NavDisplay(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxSize(),
-                backStack = backStack,
-                onBack = {
-                    if (backStack.size > 1) {
-                        backStack.removeAt(backStack.lastIndex)
+    val detailDurationMs = if (reducedMotion) 0 else DETAIL_SLIDE_DURATION_MS
+    val navEntryProvider = remember(backStack) {
+        entryProvider<NavKey> {
+            entry<HomeRoute> {
+                val canReturnToHome by remember {
+                    derivedStateOf { pagerState.currentPage != 0 }
+                }
+                val isHomeVisible by remember {
+                    derivedStateOf {
+                        backStack.lastOrNull() == HomeRoute &&
+                            pagerState.settledPage == TopLevelTab.HOME.ordinal
                     }
-                },
-                transitionSpec = { detailPushTransform(detailDurationMs) },
-                popTransitionSpec = { detailPopTransform(detailDurationMs) },
-                predictivePopTransitionSpec = { _ -> detailPopTransform(detailDurationMs) },
-                entryDecorators = listOf(
-                    rememberSaveableStateHolderNavEntryDecorator(),
-                    rememberViewModelStoreNavEntryDecorator(),
-                ),
-                entryProvider = entryProvider {
-                    entry<HomeRoute> {
+                }
+
+                BackHandler(enabled = canReturnToHome) {
+                    animateToTab(TopLevelTab.HOME)
+                }
+
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = colors.background,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = {
+                        CellSenseBottomNavBar(
+                            selectedRouteProvider = {
+                                TopLevelTab.entries.getOrElse(pagerState.targetPage) { TopLevelTab.HOME }.route
+                            },
+                            isCharging = isCharging,
+                            onTabSelected = { targetRoute ->
+                                TopLevelTab.entries.firstOrNull { it.route == targetRoute }?.let(::animateToTab)
+                            },
+                        )
+                    },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
                         TopLevelTabsPager(
                             pagerState = pagerState,
                             homeContent = {
                                 HomeRoute(
-                                    onOpenTemperature = { backStack.add(TemperatureRoute) },
-                                    onOpenVoltage = { backStack.add(VoltageRoute) },
-                                    onOpenCurrent = { mode -> backStack.add(CurrentRoute(mode)) },
-                                    onOpenWattage = { backStack.add(WattageRoute) },
-                                    onOpenDischarge = { backStack.add(DischargeRoute()) },
-                                    onOpenHealth = { backStack.add(HealthRoute) },
+                                    onOpenTemperature = { navigateTo(TemperatureRoute) },
+                                    onOpenVoltage = { navigateTo(VoltageRoute) },
+                                    onOpenCurrent = { mode -> navigateTo(CurrentRoute(mode)) },
+                                    onOpenWattage = { navigateTo(WattageRoute) },
+                                    onOpenDischarge = { navigateTo(DischargeRoute()) },
+                                    onOpenHealth = { navigateTo(HealthRoute) },
+                                    isVisible = isHomeVisible,
                                 )
                             },
                             historyContent = { FeatureHistoryRoute() },
@@ -179,70 +190,88 @@ fun CellSenseAppShell(
                             settingsContent = { FeatureSettingsRoute() },
                         )
                     }
-                    entry<HistoryRoute> {
-                        FeatureHistoryRoute()
-                    }
-                    entry<UsageRoute> {
-                        FeatureUsageRoute()
-                    }
-                    entry<SettingsRoute> {
-                        FeatureSettingsRoute()
-                    }
-                    entry<VoltageRoute> {
-                        VoltageRoute(
-                            onBackClick = {
-                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                            },
-                        )
-                    }
-                    entry<CurrentRoute> { key ->
-                        ElectricCurrentRoute(
-                            initialMode = key.initialMode,
-                            onBackClick = {
-                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                            },
-                            onOpenSettings = {
-                                while (backStack.size > 1) {
-                                    backStack.removeAt(backStack.lastIndex)
-                                }
-                                coroutineScope.launch {
-                                    pagerState.scrollToPage(TopLevelTab.SETTINGS.ordinal)
-                                }
-                            },
-                        )
-                    }
-                    entry<WattageRoute> {
-                        WattageRoute(
-                            onBackClick = {
-                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                            },
-                        )
-                    }
-                    entry<TemperatureRoute> {
-                        TemperatureRoute(
-                            onBackClick = {
-                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                            },
-                        )
-                    }
-                    entry<DischargeRoute> { key ->
-                        FeatureDischargeRoute(
-                            sessionId = key.sessionId,
-                            onBackClick = {
-                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                            },
-                        )
-                    }
-                    entry<HealthRoute> {
-                        FeatureHealthRoute(
-                            onBackClick = {
-                                if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                            },
-                        )
-                    }
-                },
-            )
+                }
+            }
+            entry<VoltageRoute> {
+                VoltageRoute(
+                    onBackClick = {
+                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                    },
+                )
+            }
+            entry<CurrentRoute> { key ->
+                ElectricCurrentRoute(
+                    initialMode = key.initialMode,
+                    onBackClick = {
+                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                    },
+                    onOpenSettings = {
+                        while (backStack.size > 1) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                        coroutineScope.launch {
+                            pagerState.scrollToPage(TopLevelTab.SETTINGS.ordinal)
+                        }
+                    },
+                )
+            }
+            entry<WattageRoute> {
+                WattageRoute(
+                    onBackClick = {
+                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                    },
+                )
+            }
+            entry<TemperatureRoute> {
+                TemperatureRoute(
+                    onBackClick = {
+                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                    },
+                )
+            }
+            entry<DischargeRoute> { key ->
+                FeatureDischargeRoute(
+                    sessionId = key.sessionId,
+                    onBackClick = {
+                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                    },
+                )
+            }
+            entry<HealthRoute> {
+                FeatureHealthRoute(
+                    onBackClick = {
+                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                    },
+                )
+            }
         }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        NavDisplay(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxSize(),
+            backStack = backStack,
+            onBack = {
+                if (backStack.size > 1) {
+                    backStack.removeAt(backStack.lastIndex)
+                }
+            },
+            transitionSpec = { detailPushTransform(detailDurationMs) },
+            popTransitionSpec = { detailPopTransform(detailDurationMs) },
+            predictivePopTransitionSpec = { _ -> detailPredictivePopTransform(detailDurationMs) },
+            entryDecorators = listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator(),
+            ),
+            entryProvider = navEntryProvider,
+        )
     }
 }
 
@@ -255,10 +284,17 @@ internal fun TopLevelTabsPager(
     settingsContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var beyondPageCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        delay(DETAIL_SLIDE_DURATION_MS.toLong())
+        beyondPageCount = 1
+    }
+
     HorizontalPager(
         state = pagerState,
         modifier = modifier.fillMaxSize(),
-        beyondViewportPageCount = 1,
+        beyondViewportPageCount = beyondPageCount,
         key = { page -> TopLevelTab.entries[page].route.toString() },
     ) { page ->
         when (TopLevelTab.entries[page]) {
@@ -272,11 +308,12 @@ internal fun TopLevelTabsPager(
 
 @Composable
 internal fun CellSenseBottomNavBar(
-    selectedRoute: CellSenseNavKey,
+    selectedRouteProvider: () -> CellSenseNavKey,
     isCharging: Boolean,
     onTabSelected: (CellSenseNavKey) -> Unit,
 ) {
     val colors = CellSenseTheme.colors
+    val selectedRoute = selectedRouteProvider()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -359,24 +396,34 @@ internal fun CellSenseBottomNavBar(
     }
 }
 
-private const val DETAIL_SLIDE_DURATION_MS = 350
+internal const val DETAIL_SLIDE_DURATION_MS = 300
 
 internal fun detailPushTransform(durationMs: Int): ContentTransform = ContentTransform(
     targetContentEnter = slideInHorizontally(
-        animationSpec = tween(durationMillis = durationMs, easing = EaseOut),
+        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
     ) { width -> width },
     initialContentExit = slideOutHorizontally(
-        animationSpec = tween(durationMillis = durationMs, easing = EaseOut),
-    ) { width -> -width },
+        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+    ) { width -> -width / 4 },
     targetContentZIndex = 1f,
 )
 
 internal fun detailPopTransform(durationMs: Int): ContentTransform = ContentTransform(
     targetContentEnter = slideInHorizontally(
-        animationSpec = tween(durationMillis = durationMs, easing = EaseOut),
-    ) { width -> -width },
+        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+    ) { width -> -width / 4 },
     initialContentExit = slideOutHorizontally(
-        animationSpec = tween(durationMillis = durationMs, easing = EaseOut),
+        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+    ) { width -> width },
+    targetContentZIndex = 0f,
+)
+
+internal fun detailPredictivePopTransform(durationMs: Int): ContentTransform = ContentTransform(
+    targetContentEnter = slideInHorizontally(
+        animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
+    ) { width -> -width / 4 },
+    initialContentExit = slideOutHorizontally(
+        animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
     ) { width -> width },
     targetContentZIndex = 0f,
 )

@@ -24,7 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -64,6 +66,8 @@ class HomeViewModelTest {
 
         val telemetryRepo = mockk<BatteryTelemetryRepository> {
             every { liveSnapshot } returns liveFlow
+            every { currentSnapshot } returns null
+            every { getRecentRingSamples(any()) } returns emptyList()
             every { observeSamples(TimeRange.SIX_HOURS) } returns flowOf(emptyList())
         }
         val sessionRepo = mockk<SessionRepository> {
@@ -98,6 +102,7 @@ class HomeViewModelTest {
             defaultDispatcher = testDispatcher,
         )
 
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
         testScheduler.advanceUntilIdle()
         val state = viewModel.uiState.value
         assertEquals(72, state.levelPercent)
@@ -105,14 +110,6 @@ class HomeViewModelTest {
         assertEquals(4_180, state.voltageMv)
         assertEquals(2_350, state.currentMa)
         assertEquals(91, state.healthPercent)
-
-            viewModel.uiEvent.test {
-                viewModel.onCurrentClick()
-                assertEquals(HomeEvent.OpenCurrent(CurrentDirectionMode.CHARGING), awaitItem())
-                viewModel.onVoltageClick()
-                assertEquals(HomeEvent.OpenVoltage, awaitItem())
-                cancelAndIgnoreRemainingEvents()
-            }
         } finally {
             Dispatchers.resetMain()
         }

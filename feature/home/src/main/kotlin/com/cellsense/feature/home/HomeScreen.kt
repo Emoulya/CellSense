@@ -82,31 +82,24 @@ fun HomeRoute(
     onOpenDischarge: () -> Unit,
     onOpenHealth: () -> Unit,
     modifier: Modifier = Modifier,
+    isVisible: Boolean = true,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) {
-        viewModel.uiEvent.collect { event ->
-            when (event) {
-                HomeEvent.OpenTemperature -> onOpenTemperature()
-                HomeEvent.OpenVoltage -> onOpenVoltage()
-                is HomeEvent.OpenCurrent -> onOpenCurrent(event.mode)
-                HomeEvent.OpenWattage -> onOpenWattage()
-                HomeEvent.OpenDischarge -> onOpenDischarge()
-                HomeEvent.OpenHealth -> onOpenHealth()
-            }
-        }
-    }
-
     HomeScreen(
         state = state,
-        onTemperatureClick = viewModel::onTemperatureClick,
-        onVoltageClick = viewModel::onVoltageClick,
-        onCurrentClick = viewModel::onCurrentClick,
-        onWattageClick = viewModel::onWattageClick,
-        onDischargeClick = viewModel::onDischargeClick,
-        onHealthClick = viewModel::onHealthClick,
+        onTemperatureClick = onOpenTemperature,
+        onVoltageClick = onOpenVoltage,
+        onCurrentClick = {
+            onOpenCurrent(
+                if (state.isCharging) CurrentDirectionMode.CHARGING else CurrentDirectionMode.DISCHARGING,
+            )
+        },
+        onWattageClick = onOpenWattage,
+        onDischargeClick = onOpenDischarge,
+        onHealthClick = onOpenHealth,
+        isVisible = isVisible,
         modifier = modifier,
     )
 }
@@ -121,6 +114,7 @@ fun HomeScreen(
     onDischargeClick: () -> Unit,
     onHealthClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isVisible: Boolean = true,
 ) {
     val colors = CellSenseTheme.colors
     val spacing = CellSenseTheme.spacing
@@ -181,6 +175,7 @@ fun HomeScreen(
                 fillColor = gaugeFill,
                 accessibilityLabel = "${state.levelPercent}%",
                 isCharging = state.isCharging && !state.isFull,
+                animate = isVisible,
             )
 
             val statusText = buildHeroStatusText(state)

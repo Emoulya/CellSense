@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
@@ -91,9 +92,12 @@ class MainActivity : AppCompatActivity() {
             val prefs by settingsRepository.userPreferences.collectAsStateWithLifecycle(
                 initialValue = UserPreferences(),
             )
-            val liveSnapshot by telemetryRepository.liveSnapshot.collectAsStateWithLifecycle(
-                initialValue = null,
-            )
+            val isChargingFlow = remember(telemetryRepository) {
+                telemetryRepository.liveSnapshot
+                    .map { it.isActivelyCharging }
+                    .distinctUntilChanged()
+            }
+            val isCharging by isChargingFlow.collectAsStateWithLifecycle(initialValue = false)
             val themeMode = when (prefs.theme) {
                 ThemePreference.SYSTEM -> CellSenseThemeMode.SYSTEM
                 ThemePreference.DARK -> CellSenseThemeMode.DARK
@@ -101,7 +105,7 @@ class MainActivity : AppCompatActivity() {
             }
             CellSenseTheme(themeMode = themeMode) {
                 CellSenseAppShell(
-                    isCharging = liveSnapshot?.isActivelyCharging ?: false,
+                    isCharging = isCharging,
                 )
             }
         }

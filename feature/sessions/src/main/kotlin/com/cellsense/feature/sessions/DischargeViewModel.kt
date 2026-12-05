@@ -18,12 +18,11 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -81,13 +80,10 @@ class DischargeViewModel @AssistedInject constructor(
         fun create(sessionId: Long?): DischargeViewModel
     }
 
-    val uiState: StateFlow<DischargeUiState> field = MutableStateFlow(DischargeUiState())
-
-    init {
-        combine(
-            observeDischargeDetail(sessionId),
-            observeUserPreferences(),
-        ) { detail, prefs ->
+    val uiState: StateFlow<DischargeUiState> = combine(
+        observeDischargeDetail(sessionId),
+        observeUserPreferences(),
+    ) { detail, prefs ->
             val session = detail.session
             if (session == null) {
                 return@combine DischargeUiState(tempUnit = prefs.temperatureUnit)
@@ -170,9 +166,11 @@ class DischargeViewModel @AssistedInject constructor(
             )
         }
             .flowOn(defaultDispatcher)
-            .onEach { next -> uiState.value = next }
-            .launchIn(viewModelScope)
-    }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+                initialValue = DischargeUiState(),
+            )
 
     private fun buildLevelSeries(
         samples: List<TelemetrySample>,

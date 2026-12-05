@@ -18,12 +18,12 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -41,37 +41,45 @@ class HistoryViewModel @Inject constructor(
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
-    val uiState: StateFlow<HistoryUiState> field = MutableStateFlow(HistoryUiState())
-
     private val selectedRange = MutableStateFlow(HistoryRange.SEVEN_DAYS)
     private val selectedMetric = MutableStateFlow(HistoryMetric.LEVEL)
     private val selectedPointIndex = MutableStateFlow<Int?>(null)
 
-    init {
-        val feedFlow = selectedRange.flatMapLatest { range ->
-            observeHistoryFeed(range)
-        }
+    private val baseStateFlow = combine(
+        selectedRange.flatMapLatest { range -> observeHistoryFeed(range) },
+        selectedRange,
+        selectedMetric,
+        observeUserPreferences(),
+    ) { feed, range, metric, prefs ->
+        buildBaseUiState(
+            feed = feed,
+            range = range,
+            metric = metric,
+            tempUnit = prefs.temperatureUnit,
+            languageTag = prefs.language.tag,
+        )
+    }.flowOn(defaultDispatcher)
 
-        combine(
-            feedFlow,
-            selectedRange,
-            selectedMetric,
-            observeUserPreferences(),
-            selectedPointIndex,
-        ) { feed, range, metric, prefs, selectedIdx ->
-            buildUiState(
-                feed = feed,
-                range = range,
-                metric = metric,
-                tempUnit = prefs.temperatureUnit,
-                languageTag = prefs.language.tag,
-                requestedIndex = selectedIdx,
-            )
+    val uiState: StateFlow<HistoryUiState> = combine(
+        baseStateFlow,
+        selectedPointIndex,
+    ) { baseState, requestedIndex ->
+        val activeIndex = if (baseState.points.isEmpty()) {
+            null
+        } else {
+            (requestedIndex ?: baseState.points.lastIndex).coerceIn(0, baseState.points.lastIndex)
         }
-            .flowOn(defaultDispatcher)
-            .onEach { next -> uiState.value = next }
-            .launchIn(viewModelScope)
-    }
+        val activeMeta = activeIndex?.let { baseState.pointMetas.getOrNull(it) }
+        baseState.copy(
+            selectedIndex = activeIndex,
+            tooltipTimeLabel = activeMeta?.timeLabel.orEmpty(),
+            tooltipValueLabel = activeMeta?.valueLabel.orEmpty(),
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+        initialValue = HistoryUiState(),
+    )
 
     fun selectRange(range: HistoryRange) {
         selectedPointIndex.value = null
@@ -101,13 +109,12 @@ class HistoryViewModel @Inject constructor(
         selectedPointIndex.value = bestIdx
     }
 
-    private fun buildUiState(
+    private fun buildBaseUiState(
         feed: HistoryFeed,
         range: HistoryRange,
         metric: HistoryMetric,
         tempUnit: TemperatureUnit,
         languageTag: String,
-        requestedIndex: Int?,
     ): HistoryUiState {
         val locale = Locale.forLanguageTag(languageTag)
         val zone = ZoneId.systemDefault()
@@ -164,13 +171,6 @@ class HistoryViewModel @Inject constructor(
 
         val (yMin, yMax, yLabels) = computeYAxis(metric, tempUnit, points)
 
-        val activeIndex = if (points.isEmpty()) {
-            null
-        } else {
-            (requestedIndex ?: points.lastIndex).coerceIn(0, points.lastIndex)
-        }
-        val activeMeta = activeIndex?.let { pointMetas.getOrNull(it) }
-
         val sessionUis = feed.sessions
             .sortedByDescending { it.startTimeMs }
             .map { s ->
@@ -211,9 +211,6 @@ class HistoryViewModel @Inject constructor(
             yLabels = yLabels.toImmutableList(),
             yMin = yMin,
             yMax = yMax,
-            selectedIndex = activeIndex,
-            tooltipTimeLabel = activeMeta?.timeLabel.orEmpty(),
-            tooltipValueLabel = activeMeta?.valueLabel.orEmpty(),
             chargeCount = feed.sessions.size,
             avgPowerWatts = avgPower,
             avgTempCelsius = avgTemp,

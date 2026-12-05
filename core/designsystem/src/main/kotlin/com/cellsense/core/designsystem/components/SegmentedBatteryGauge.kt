@@ -46,6 +46,7 @@ fun SegmentedBatteryGauge(
     accessibilityLabel: String,
     modifier: Modifier = Modifier,
     isCharging: Boolean = false,
+    animate: Boolean = true,
     trackColor: Color = CellSenseTheme.colors.outline,
     segmentCount: Int = 20,
 ) {
@@ -60,7 +61,7 @@ fun SegmentedBatteryGauge(
         label = "SegmentedBatteryGaugeLevel",
     )
 
-    val sweepPhaseState: State<Float>? = if (isCharging && !reducedMotion) {
+    val sweepPhaseState: State<Float>? = if (isCharging && animate && !reducedMotion) {
         val infiniteTransition = rememberInfiniteTransition(label = "ChargingGaugePulse")
         infiniteTransition.animateFloat(
             initialValue = -0.25f,

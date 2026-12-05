@@ -37,6 +37,8 @@ interface TelemetryMonitorController {
 
 interface BatteryTelemetryRepository {
     val liveSnapshot: Flow<BatterySnapshot>
+    val currentSnapshot: BatterySnapshot? get() = null
+    fun getRecentRingSamples(timeRange: TimeRange): List<TelemetrySample> = emptyList()
     fun observeSamples(timeRange: TimeRange): Flow<List<TelemetrySample>>
     fun observeHistorySamples(historyRange: HistoryRange): Flow<List<TelemetrySample>>
     fun observeSamplesBetween(startMs: Long, endMs: Long): Flow<List<TelemetrySample>>

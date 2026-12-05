@@ -16,19 +16,23 @@ import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TimeRange
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 
 @Singleton
 class OfflineFirstBatteryRepository @Inject constructor(
@@ -42,14 +46,28 @@ class OfflineFirstBatteryRepository @Inject constructor(
     private val samplingIntervalMs = MutableStateFlow(1_000L)
     private val liveRingBuffer = MutableStateFlow<List<TelemetrySample>>(emptyList())
 
+    @Volatile
+    private var _currentSnapshot: BatterySnapshot? = null
+
+    override val currentSnapshot: BatterySnapshot?
+        get() = _currentSnapshot
+
     override val liveSnapshot: Flow<BatterySnapshot> = hardwareSource
         .observeLiveSnapshots(samplingIntervalMs)
-        .onEach { snap -> appendToRingBuffer(snap) }
+        .onEach { snap ->
+            _currentSnapshot = snap
+            appendToRingBuffer(snap)
+        }
         .shareIn(
             scope = applicationScope,
             started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
             replay = 1,
         )
+
+    override fun getRecentRingSamples(timeRange: TimeRange): List<TelemetrySample> {
+        val cutoff = System.currentTimeMillis() - timeRange.durationMs
+        return liveRingBuffer.value.filter { it.timestampMs >= cutoff }
+    }
 
     private fun appendToRingBuffer(snap: BatterySnapshot) {
         val sample = TelemetrySample(
@@ -73,70 +91,84 @@ class OfflineFirstBatteryRepository @Inject constructor(
         }
     }
 
-    override fun observeSamples(timeRange: TimeRange): Flow<List<TelemetrySample>> {
-        val initialSinceMs = System.currentTimeMillis() - timeRange.durationMs
-        return combine(
-            telemetryDao.observeSamplesSince(sinceMs = initialSinceMs, maxTier = 1),
-            liveRingBuffer,
-        ) { dbEntities, ringSamples ->
-            val cutoff = System.currentTimeMillis() - timeRange.durationMs
-            val dbDomain = dbEntities.map { it.toDomain() }.filter { it.timestampMs >= cutoff }
-            val recentRing = ringSamples.filter { it.timestampMs >= cutoff }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeSamples(timeRange: TimeRange): Flow<List<TelemetrySample>> =
+        tickerFlow(periodMs = LIVE_WINDOW_REFRESH_MS)
+            .flatMapLatest {
+                val initialSinceMs = System.currentTimeMillis() - timeRange.durationMs
+                val dbFlow = telemetryDao.observeSamplesSince(sinceMs = initialSinceMs, maxTier = 1)
+                    .map { entities -> entities.map { it.toDomain() } }
+                combine(dbFlow, liveRingBuffer) { dbDomain, ringSamples ->
+                    val cutoff = System.currentTimeMillis() - timeRange.durationMs
+                    mergeAndDownsample(
+                        dbSamples = dbDomain.filter { it.timestampMs >= cutoff },
+                        ringSamples = ringSamples.filter { it.timestampMs >= cutoff },
+                        threshold = 180,
+                        ySelector = { abs(it.powerMw).toDouble() + it.voltageMv.toDouble() + it.tempDeciC * 10.0 },
+                    )
+                }
+            }
+            .flowOn(defaultDispatcher)
 
-            val merged = (dbDomain + recentRing)
-                .sortedBy { it.timestampMs }
-                .distinctBy { it.timestampMs / 1_000L }
-
-            LttbDownsampler.downsample(
-                items = merged,
-                threshold = 180,
-                xSelector = { it.timestampMs.toDouble() },
-                ySelector = { abs(it.powerMw).toDouble() + it.voltageMv.toDouble() + it.tempDeciC * 10.0 },
-            )
-        }.flowOn(defaultDispatcher)
-    }
-
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeHistorySamples(historyRange: HistoryRange): Flow<List<TelemetrySample>> {
         val windowMs = historyRange.days * 86_400_000L
-        val sinceMs = System.currentTimeMillis() - windowMs
-        return combine(
-            telemetryDao.observeSamplesSince(sinceMs = sinceMs, maxTier = 2),
-            liveRingBuffer,
-        ) { entities, ringSamples ->
-            val cutoff = System.currentTimeMillis() - windowMs
-            val dbDomain = entities.map { it.toDomain() }.filter { it.timestampMs >= cutoff }
-            val recentRing = ringSamples.filter { it.timestampMs >= cutoff }
-            val merged = (dbDomain + recentRing)
-                .sortedBy { it.timestampMs }
-                .distinctBy { it.timestampMs / 1_000L }
-
-            LttbDownsampler.downsample(
-                items = merged,
-                threshold = 220,
-                xSelector = { it.timestampMs.toDouble() },
-                ySelector = { it.levelPercent * 100.0 + abs(it.powerMw) * 0.05 + it.tempDeciC * 10.0 },
-            )
-        }.flowOn(defaultDispatcher)
+        return tickerFlow(periodMs = HISTORY_WINDOW_REFRESH_MS)
+            .flatMapLatest {
+                val sinceMs = System.currentTimeMillis() - windowMs
+                val dbFlow = telemetryDao.observeSamplesSince(sinceMs = sinceMs, maxTier = 2)
+                    .map { entities -> entities.map { it.toDomain() } }
+                combine(dbFlow, liveRingBuffer) { dbDomain, ringSamples ->
+                    val cutoff = System.currentTimeMillis() - windowMs
+                    mergeAndDownsample(
+                        dbSamples = dbDomain.filter { it.timestampMs >= cutoff },
+                        ringSamples = ringSamples.filter { it.timestampMs >= cutoff },
+                        threshold = 220,
+                        ySelector = { it.levelPercent * 100.0 + abs(it.powerMw) * 0.05 + it.tempDeciC * 10.0 },
+                    )
+                }
+            }
+            .flowOn(defaultDispatcher)
     }
 
-    override fun observeSamplesBetween(startMs: Long, endMs: Long): Flow<List<TelemetrySample>> =
-        combine(
-            telemetryDao.observeSamplesInRange(startMs, endMs),
-            liveRingBuffer,
-        ) { entities, ringSamples ->
-            val dbDomain = entities.map { it.toDomain() }
-            val ringInRange = ringSamples.filter { it.timestampMs in startMs..endMs }
-            val merged = (dbDomain + ringInRange)
-                .sortedBy { it.timestampMs }
-                .distinctBy { it.timestampMs / 1_000L }
-
-            LttbDownsampler.downsample(
-                items = merged,
+    override fun observeSamplesBetween(startMs: Long, endMs: Long): Flow<List<TelemetrySample>> {
+        val dbFlow = telemetryDao.observeSamplesInRange(startMs, endMs)
+            .map { entities -> entities.map { it.toDomain() } }
+        return combine(dbFlow, liveRingBuffer) { dbDomain, ringSamples ->
+            mergeAndDownsample(
+                dbSamples = dbDomain,
+                ringSamples = ringSamples.filter { it.timestampMs in startMs..endMs },
                 threshold = 180,
-                xSelector = { it.timestampMs.toDouble() },
                 ySelector = { it.levelPercent * 100.0 + it.tempDeciC * 10.0 },
             )
         }.flowOn(defaultDispatcher)
+    }
+
+    private fun mergeAndDownsample(
+        dbSamples: List<TelemetrySample>,
+        ringSamples: List<TelemetrySample>,
+        threshold: Int,
+        ySelector: (TelemetrySample) -> Double,
+    ): List<TelemetrySample> {
+        val merged = (dbSamples + ringSamples)
+            .sortedBy { it.timestampMs }
+            .distinctBy { it.timestampMs / 1_000L }
+
+        return LttbDownsampler.downsample(
+            items = merged,
+            threshold = threshold,
+            xSelector = { it.timestampMs.toDouble() },
+            ySelector = ySelector,
+        )
+    }
+
+    private fun tickerFlow(periodMs: Long): Flow<Unit> = flow {
+        emit(Unit)
+        while (true) {
+            delay(periodMs)
+            emit(Unit)
+        }
+    }
 
     override suspend fun persistSamples(samples: List<TelemetrySample>) {
         if (samples.isEmpty()) return
@@ -171,5 +203,7 @@ class OfflineFirstBatteryRepository @Inject constructor(
 
     companion object {
         private const val MAX_LIVE_RING_SAMPLES = 240
+        private const val LIVE_WINDOW_REFRESH_MS = 60_000L
+        private const val HISTORY_WINDOW_REFRESH_MS = 300_000L
     }
 }

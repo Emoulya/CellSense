@@ -47,7 +47,6 @@ class TopLevelPagerBehaviorTest {
             CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = false) {
                 val pagerState = rememberPagerState(initialPage = 0, pageCount = { TopLevelTab.entries.size })
                 val scope = rememberCoroutineScope()
-                val selectedTab = TopLevelTab.entries.getOrElse(pagerState.targetPage) { TopLevelTab.HOME }
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     TopLevelTabsPager(
@@ -77,15 +76,24 @@ class TopLevelPagerBehaviorTest {
                         },
                     )
                     CellSenseBottomNavBar(
-                        selectedRoute = selectedTab.route,
+                        selectedRouteProvider = {
+                            TopLevelTab.entries.getOrElse(pagerState.targetPage) { TopLevelTab.HOME }.route
+                        },
                         isCharging = true,
                         onTabSelected = { route ->
                             val target = TopLevelTab.entries.first { it.route == route }
-                            scope.launch {
-                                pagerState.animateScrollToPage(
-                                    page = target.ordinal,
-                                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                                )
+                            val current = pagerState.currentPage
+                            if (current != target.ordinal) {
+                                scope.launch {
+                                    val distance = target.ordinal - current
+                                    if (kotlin.math.abs(distance) > 1) {
+                                        pagerState.scrollToPage(target.ordinal - kotlin.math.sign(distance.toFloat()).toInt())
+                                    }
+                                    pagerState.animateScrollToPage(
+                                        page = target.ordinal,
+                                        animationSpec = tween(durationMillis = DETAIL_SLIDE_DURATION_MS, easing = FastOutSlowInEasing),
+                                    )
+                                }
                             }
                         },
                     )
@@ -135,25 +143,32 @@ class TopLevelPagerBehaviorTest {
     }
 
     @Test
-    fun `detail push and pop transitions run 350ms ease-out slide transforms across all detail routes`() {
+    fun `detail push and pop transitions run 300ms slide transforms and guard double taps`() {
+        var backStackSize = 1
         composeRule.setContent {
             CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = false) {
                 val backStack = rememberNavBackStack(HomeRoute)
+                backStackSize = backStack.size
+                fun navigateTo(key: CellSenseNavKey) {
+                    if (backStack.lastOrNull() != key) {
+                        backStack.add(key)
+                    }
+                }
                 NavDisplay(
                     modifier = Modifier.fillMaxSize(),
                     backStack = backStack,
                     onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
-                    transitionSpec = { detailPushTransform(350) },
-                    popTransitionSpec = { detailPopTransform(350) },
-                    predictivePopTransitionSpec = { _ -> detailPopTransform(350) },
+                    transitionSpec = { detailPushTransform(DETAIL_SLIDE_DURATION_MS) },
+                    popTransitionSpec = { detailPopTransform(DETAIL_SLIDE_DURATION_MS) },
+                    predictivePopTransitionSpec = { _ -> detailPredictivePopTransform(DETAIL_SLIDE_DURATION_MS) },
                     entryProvider = entryProvider {
                         entry<HomeRoute> {
                             Column {
-                                Button(onClick = { backStack.add(VoltageRoute) }) { Text("Open Voltage") }
-                                Button(onClick = { backStack.add(CurrentRoute()) }) { Text("Open Current") }
-                                Button(onClick = { backStack.add(TemperatureRoute) }) { Text("Open Temperature") }
-                                Button(onClick = { backStack.add(DischargeRoute()) }) { Text("Open Estimated Life") }
-                                Button(onClick = { backStack.add(HealthRoute) }) { Text("Open Health") }
+                                Button(onClick = { navigateTo(VoltageRoute) }) { Text("Open Voltage") }
+                                Button(onClick = { navigateTo(CurrentRoute()) }) { Text("Open Current") }
+                                Button(onClick = { navigateTo(TemperatureRoute) }) { Text("Open Temperature") }
+                                Button(onClick = { navigateTo(DischargeRoute()) }) { Text("Open Estimated Life") }
+                                Button(onClick = { navigateTo(HealthRoute) }) { Text("Open Health") }
                             }
                         }
                         entry<VoltageRoute> {
@@ -186,9 +201,11 @@ class TopLevelPagerBehaviorTest {
         pairs.forEach { (trigger, detail) ->
             composeRule.onNodeWithText(trigger).performClick()
             composeRule.waitForIdle()
+            org.junit.Assert.assertEquals(2, backStackSize)
             composeRule.onNodeWithText(detail).assertIsDisplayed().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText(trigger).assertIsDisplayed()
+            org.junit.Assert.assertEquals(1, backStackSize)
         }
     }
 }

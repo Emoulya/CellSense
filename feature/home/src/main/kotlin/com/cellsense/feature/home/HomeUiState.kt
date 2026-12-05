@@ -4,7 +4,6 @@ import androidx.compose.runtime.Immutable
 import com.cellsense.core.designsystem.components.ChartPoint
 import com.cellsense.core.model.BatteryHealthTier
 import com.cellsense.core.model.ChargeStatus
-import com.cellsense.core.model.CurrentDirectionMode
 import com.cellsense.core.model.DrainTier
 import com.cellsense.core.model.SpeedTier
 import com.cellsense.core.model.TemperatureUnit
@@ -54,12 +53,3 @@ data class HomeUiState(
     val profileAvgWatts: Float = 0f,
     val profileLevelDeltaPct: Int = 0,
 )
-
-sealed interface HomeEvent {
-    data object OpenTemperature : HomeEvent
-    data object OpenVoltage : HomeEvent
-    data class OpenCurrent(val mode: CurrentDirectionMode) : HomeEvent
-    data object OpenWattage : HomeEvent
-    data object OpenDischarge : HomeEvent
-    data object OpenHealth : HomeEvent
-}
