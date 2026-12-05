@@ -568,6 +568,8 @@ fun HistoryBandChart(
 
     val linePath = remember { Path() }
     val areaPath = remember { Path() }
+    val tailLinePath = remember { Path() }
+    val tailAreaPath = remember { Path() }
     val cursorDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
 
     val yMeasured = remember(yLabels, labelStyle, colors.onSurfaceMuted) {
@@ -628,11 +630,11 @@ fun HistoryBandChart(
             }
         }
 
-        // 4 horizontal gridlines
-        val gridColor = colors.outline.copy(alpha = 0.40f)
+        // Horizontal gridlines (5 lines matching 0%, 25%, 50%, 75%, 100%)
+        val gridColor = colors.outline.copy(alpha = 0.35f)
         val stroke1dp = with(density) { 1.dp.toPx() }
-        for (i in 0..3) {
-            val y = plotTop + (i / 3f) * plotHeight
+        for (i in 0..4) {
+            val y = plotTop + (i / 4f) * plotHeight
             drawLine(gridColor, Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = stroke1dp)
         }
 
@@ -666,38 +668,74 @@ fun HistoryBandChart(
             Offset(x, y)
         }
 
-        buildCurvePath(linePath, mapped, smooth = false)
-        if (mapped.size >= 2) {
+        val idx = (selectedIndex ?: mapped.lastIndex).coerceIn(0, mapped.lastIndex)
+        val activeMapped = mapped.subList(0, idx + 1)
+        val tailMapped = mapped.subList(idx, mapped.size)
+
+        if (activeMapped.size >= 2) {
+            buildCurvePath(linePath, activeMapped, smooth = false)
             areaPath.reset()
             areaPath.addPath(linePath)
-            areaPath.lineTo(mapped.last().x, plotBottom)
-            areaPath.lineTo(mapped.first().x, plotBottom)
+            areaPath.lineTo(activeMapped.last().x, plotBottom)
+            areaPath.lineTo(activeMapped.first().x, plotBottom)
             areaPath.close()
-            drawPath(areaPath, color = lineColor.copy(alpha = 0.12f))
+            drawPath(
+                path = areaPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        lineColor.copy(alpha = 0.20f),
+                        lineColor.copy(alpha = 0.02f),
+                    ),
+                    startY = plotTop,
+                    endY = plotBottom,
+                ),
+            )
+            drawPath(
+                path = linePath,
+                color = lineColor,
+                style = Stroke(
+                    width = with(density) { 2.2.dp.toPx() },
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                ),
+            )
         }
 
-        drawPath(
-            path = linePath,
-            color = lineColor,
-            style = Stroke(
-                width = with(density) { 2.dp.toPx() },
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
-        )
+        if (tailMapped.size >= 2) {
+            buildCurvePath(tailLinePath, tailMapped, smooth = false)
+            tailAreaPath.reset()
+            tailAreaPath.addPath(tailLinePath)
+            tailAreaPath.lineTo(tailMapped.last().x, plotBottom)
+            tailAreaPath.lineTo(tailMapped.first().x, plotBottom)
+            tailAreaPath.close()
+            drawPath(tailAreaPath, color = lineColor.copy(alpha = 0.05f))
+            drawPath(
+                path = tailLinePath,
+                color = lineColor.copy(alpha = 0.28f),
+                style = Stroke(
+                    width = with(density) { 2.dp.toPx() },
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                ),
+            )
+        }
 
-        val idx = (selectedIndex ?: mapped.lastIndex).coerceIn(0, mapped.lastIndex)
         val sel = mapped[idx]
         drawLine(
-            color = colors.onSurfaceMuted.copy(alpha = 0.6f),
+            color = colors.onSurfaceMuted.copy(alpha = 0.55f),
             start = Offset(sel.x, plotTop),
             end = Offset(sel.x, plotBottom),
             strokeWidth = stroke1dp,
             pathEffect = cursorDash,
         )
         drawCircle(
+            color = lineColor.copy(alpha = 0.22f),
+            radius = with(density) { 8.dp.toPx() },
+            center = sel,
+        )
+        drawCircle(
             color = lineColor,
-            radius = with(density) { 4.5.dp.toPx() },
+            radius = with(density) { 4.2.dp.toPx() },
             center = sel,
         )
     }

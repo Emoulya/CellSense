@@ -44,6 +44,7 @@ class HistoryViewModel @Inject constructor(
     private val selectedRange = MutableStateFlow(HistoryRange.SEVEN_DAYS)
     private val selectedMetric = MutableStateFlow(HistoryMetric.LEVEL)
     private val selectedPointIndex = MutableStateFlow<Int?>(null)
+    private val showAllSessions = MutableStateFlow(false)
 
     private val baseStateFlow = combine(
         selectedRange.flatMapLatest { range -> observeHistoryFeed(range) },
@@ -63,7 +64,8 @@ class HistoryViewModel @Inject constructor(
     val uiState: StateFlow<HistoryUiState> = combine(
         baseStateFlow,
         selectedPointIndex,
-    ) { baseState, requestedIndex ->
+        showAllSessions,
+    ) { baseState, requestedIndex, expandAllSessions ->
         val activeIndex = if (baseState.points.isEmpty()) {
             null
         } else {
@@ -74,6 +76,7 @@ class HistoryViewModel @Inject constructor(
             selectedIndex = activeIndex,
             tooltipTimeLabel = activeMeta?.timeLabel.orEmpty(),
             tooltipValueLabel = activeMeta?.valueLabel.orEmpty(),
+            showAllSessions = expandAllSessions,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -83,6 +86,7 @@ class HistoryViewModel @Inject constructor(
 
     fun selectRange(range: HistoryRange) {
         selectedPointIndex.value = null
+        showAllSessions.value = false
         selectedRange.value = range
     }
 
@@ -92,6 +96,10 @@ class HistoryViewModel @Inject constructor(
 
     fun selectPoint(index: Int) {
         selectedPointIndex.value = index
+    }
+
+    fun toggleShowAllSessions() {
+        showAllSessions.value = !showAllSessions.value
     }
 
     fun focusSession(targetFraction: Float) {
@@ -151,8 +159,10 @@ class HistoryViewModel @Inject constructor(
             )
         }.toImmutableList()
 
-        val bands = feed.sessions
+        val sessionsInRange = feed.sessions
             .filter { it.endTimeMs >= startMs && it.startTimeMs <= nowMs }
+
+        val bands = sessionsInRange
             .sortedBy { it.startTimeMs }
             .map { session ->
                 val s = ((session.startTimeMs - startMs) / span).coerceIn(0f, 1f)
@@ -171,10 +181,11 @@ class HistoryViewModel @Inject constructor(
 
         val (yMin, yMax, yLabels) = computeYAxis(metric, tempUnit, points)
 
-        val sessionUis = feed.sessions
+        val sessionUis = sessionsInRange
             .sortedByDescending { it.startTimeMs }
             .map { s ->
-                val startFrac = ((s.startTimeMs - startMs) / span).coerceIn(0f, 1f)
+                val midTs = ((s.startTimeMs + s.endTimeMs) / 2L).coerceIn(startMs, nowMs)
+                val targetFrac = ((midTs - startMs) / span).coerceIn(0f, 1f)
                 HistoryChargingSessionUi(
                     id = s.id,
                     dateLabel = sessionDateFmt.format(Instant.ofEpochMilli(s.startTimeMs).atZone(zone)),
@@ -182,13 +193,14 @@ class HistoryViewModel @Inject constructor(
                     endLevelPct = s.endLevelPct,
                     durationMs = s.durationMs,
                     avgPowerWatts = s.avgPowerWatts.toFloat(),
-                    targetFraction = startFrac,
+                    targetFraction = targetFrac,
                 )
             }
             .toImmutableList()
 
-        val avgPower = if (feed.sessions.isNotEmpty()) {
-            feed.sessions.map { it.avgPowerWatts }.average().toFloat()
+        val validPowers = sessionsInRange.map { it.avgPowerWatts }.filter { it > 0.05 }
+        val avgPower = if (validPowers.isNotEmpty()) {
+            validPowers.average().toFloat()
         } else {
             val nonZeroPower = sortedSamples.map { abs(it.powerWatts) }.filter { it > 0.2f }
             if (nonZeroPower.isNotEmpty()) nonZeroPower.average().toFloat() else 0f
@@ -211,7 +223,7 @@ class HistoryViewModel @Inject constructor(
             yLabels = yLabels.toImmutableList(),
             yMin = yMin,
             yMax = yMax,
-            chargeCount = feed.sessions.size,
+            chargeCount = sessionUis.size,
             avgPowerWatts = avgPower,
             avgTempCelsius = avgTemp,
             sessions = sessionUis,
@@ -272,5 +284,9 @@ class HistoryViewModel @Inject constructor(
                 ),
             )
         }
+    }
+
+    companion object {
+        const val RECENT_SESSION_LIMIT = 5
     }
 }

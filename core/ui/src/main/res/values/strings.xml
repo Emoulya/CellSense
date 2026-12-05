@@ -152,17 +152,29 @@
 
     <!-- History -->
     <string name="history_title">History</string>
+    <string name="history_overview">OVERVIEW</string>
+    <string name="history_activity_period">Activity period</string>
+    <string name="history_trend_analysis">TREND ANALYSIS</string>
+    <string name="history_battery_activity">Battery activity</string>
+    <string name="history_selected_reading">Selected reading</string>
+    <string name="history_display_metric">DISPLAY METRIC</string>
     <string name="history_7_days">7 days</string>
     <string name="history_1_month">1 month</string>
     <string name="history_metric_level">Level</string>
     <string name="history_metric_power">Power</string>
     <string name="history_metric_temp">Temperature</string>
-    <string name="history_amber_caption">Amber bands mark charging</string>
+    <string name="history_amber_caption">Shaded intervals indicate charging</string>
+    <string name="history_period_summary">Period summary</string>
+    <string name="history_selected_range">Selected range</string>
     <string name="history_charges">Charges</string>
+    <string name="history_charge_sessions">Charge sessions</string>
     <string name="history_sessions_unit">%1$d sessions</string>
-    <string name="history_avg_power">Avg power</string>
-    <string name="history_avg_temp">Avg temp</string>
+    <string name="history_avg_power">Avg. power</string>
+    <string name="history_avg_temp">Avg. temp</string>
+    <string name="history_your_activity">YOUR ACTIVITY</string>
     <string name="history_charging_sessions">Charging sessions</string>
+    <string name="history_recent_badge">%1$d recent</string>
+    <string name="history_show_all_badge">All (%1$d)</string>
     <string name="history_session_meta">%1$s · avg %2$s</string>
     <string name="history_no_sessions">No charging sessions recorded in this period yet</string>
     <string name="history_empty_chart">Collecting telemetry samples for historical curve</string>

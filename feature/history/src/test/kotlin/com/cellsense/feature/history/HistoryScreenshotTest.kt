@@ -52,6 +52,9 @@ class HistoryScreenshotTest {
         sessions = persistentListOf(
             HistoryChargingSessionUi(1L, "Thu 3 Dec", 32, 100, 72 * 60_000L, 12.4f, 0.8f),
             HistoryChargingSessionUi(2L, "Wed 2 Dec", 18, 95, 58 * 60_000L, 14.1f, 0.45f),
+            HistoryChargingSessionUi(3L, "Tue 1 Dec", 41, 100, 49 * 60_000L, 11.8f, 0.35f),
+            HistoryChargingSessionUi(4L, "Mon 30 Nov", 24, 90, 52 * 60_000L, 10.6f, 0.25f),
+            HistoryChargingSessionUi(5L, "Sun 29 Nov", 15, 100, 84 * 60_000L, 11.9f, 0.15f),
         ),
     )
 

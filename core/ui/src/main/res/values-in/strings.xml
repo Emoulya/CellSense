@@ -152,17 +152,29 @@
 
     <!-- Riwayat -->
     <string name="history_title">Riwayat</string>
+    <string name="history_overview">RINGKASAN</string>
+    <string name="history_activity_period">Periode aktivitas</string>
+    <string name="history_trend_analysis">ANALISIS TREN</string>
+    <string name="history_battery_activity">Aktivitas baterai</string>
+    <string name="history_selected_reading">Bacaan terpilih</string>
+    <string name="history_display_metric">METRIK TAMPILAN</string>
     <string name="history_7_days">7 hari</string>
     <string name="history_1_month">1 bulan</string>
     <string name="history_metric_level">Level</string>
     <string name="history_metric_power">Daya</string>
     <string name="history_metric_temp">Suhu</string>
-    <string name="history_amber_caption">Pita kuning menandai pengisian</string>
+    <string name="history_amber_caption">Area berarsir menandai pengisian</string>
+    <string name="history_period_summary">Ringkasan periode</string>
+    <string name="history_selected_range">Rentang dipilih</string>
     <string name="history_charges">Pengisian</string>
+    <string name="history_charge_sessions">Sesi pengisian</string>
     <string name="history_sessions_unit">%1$d sesi</string>
     <string name="history_avg_power">Rata-rata daya</string>
     <string name="history_avg_temp">Rata-rata suhu</string>
+    <string name="history_your_activity">AKTIVITAS ANDA</string>
     <string name="history_charging_sessions">Sesi pengisian</string>
+    <string name="history_recent_badge">%1$d terbaru</string>
+    <string name="history_show_all_badge">Semua (%1$d)</string>
     <string name="history_session_meta">%1$s · rata-rata %2$s</string>
     <string name="history_no_sessions">Belum ada sesi pengisian yang terekam pada rentang ini</string>
     <string name="history_empty_chart">Mengumpulkan sampel telemetri untuk kurva riwayat</string>

@@ -102,6 +102,11 @@ class HistoryViewModelTest {
             testScheduler.advanceUntilIdle()
             assertEquals(HistoryRange.ONE_MONTH, viewModel.uiState.value.range)
             assertTrue(viewModel.uiState.value.xLabels.size == 5)
+
+            viewModel.toggleShowAllSessions()
+            testScheduler.advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.showAllSessions)
+
             collectJob.cancel()
             testScheduler.advanceTimeBy(5_001L)
             testScheduler.runCurrent()

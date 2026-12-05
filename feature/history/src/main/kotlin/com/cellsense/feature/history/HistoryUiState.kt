@@ -24,7 +24,10 @@ data class HistoryChargingSessionUi(
     val durationMs: Long,
     val avgPowerWatts: Float,
     val targetFraction: Float,
-)
+) {
+    val chargeGainFraction: Float
+        get() = ((endLevelPct - startLevelPct).coerceIn(4, 100)) / 100f
+}
 
 @Immutable
 data class HistoryUiState(
@@ -45,4 +48,5 @@ data class HistoryUiState(
     val avgPowerWatts: Float = 0f,
     val avgTempCelsius: Float = 0f,
     val sessions: ImmutableList<HistoryChargingSessionUi> = persistentListOf(),
+    val showAllSessions: Boolean = false,
 )
