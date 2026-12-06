@@ -2,17 +2,25 @@ package com.cellsense.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +34,7 @@ import com.cellsense.core.domain.repository.TelemetryMonitorController
 import com.cellsense.core.model.ThemePreference
 import com.cellsense.core.model.UserPreferences
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -38,11 +47,15 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var telemetryRepository: BatteryTelemetryRepository
     @Inject lateinit var monitorController: TelemetryMonitorController
 
+    private var isPreferencesReady by mutableStateOf(false)
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition { !isPreferencesReady }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
@@ -90,18 +103,46 @@ class MainActivity : AppCompatActivity() {
 
         setContent {
             val prefs by settingsRepository.userPreferences.collectAsStateWithLifecycle(
-                initialValue = UserPreferences(),
+                initialValue = null,
             )
+            LaunchedEffect(Unit) {
+                // Guarantee splash release even if DataStore cold-read is delayed.
+                delay(350L)
+                isPreferencesReady = true
+            }
+            LaunchedEffect(prefs != null) {
+                if (prefs != null) {
+                    isPreferencesReady = true
+                }
+            }
+            val activePrefs = prefs ?: UserPreferences()
             val isChargingFlow = remember(telemetryRepository) {
                 telemetryRepository.liveSnapshot
                     .map { it.isActivelyCharging }
                     .distinctUntilChanged()
             }
             val isCharging by isChargingFlow.collectAsStateWithLifecycle(initialValue = false)
-            val themeMode = when (prefs.theme) {
+            val themeMode = when (activePrefs.theme) {
                 ThemePreference.SYSTEM -> CellSenseThemeMode.SYSTEM
                 ThemePreference.DARK -> CellSenseThemeMode.DARK
                 ThemePreference.LIGHT -> CellSenseThemeMode.LIGHT
+            }
+            val darkTheme = when (themeMode) {
+                CellSenseThemeMode.SYSTEM -> isSystemInDarkTheme()
+                CellSenseThemeMode.DARK -> true
+                CellSenseThemeMode.LIGHT -> false
+            }
+            DisposableEffect(darkTheme) {
+                val barStyle = if (darkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle,
+                )
+                onDispose {}
             }
             CellSenseTheme(themeMode = themeMode) {
                 CellSenseAppShell(
