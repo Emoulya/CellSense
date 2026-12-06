@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.cellsense.core.designsystem.theme.CellSenseMotion
@@ -29,8 +31,8 @@ import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 
 /**
  * 20-segment laboratory battery charge gauge (5% per segment).
- * Animates only on state transitions rather than continuously spinning at 60/120Hz so monitoring
- * battery telemetry does not waste device battery.
+ * Optionally draws aligned bottom scale markers (0, 25, 50, 75, 100%) and animates
+ * strictly on state changes to avoid idle GPU/battery drain.
  */
 @Composable
 fun SegmentedBatteryGauge(
@@ -40,9 +42,13 @@ fun SegmentedBatteryGauge(
     modifier: Modifier = Modifier,
     isCharging: Boolean = false,
     animate: Boolean = true,
-    trackColor: Color = CellSenseTheme.colors.outline,
+    trackColor: Color = CellSenseTheme.colors.surfaceRaised,
     segmentCount: Int = 20,
+    showScaleLabels: Boolean = false,
 ) {
+    val colors = CellSenseTheme.colors
+    val labelStyle = CellSenseTheme.typography.label
+    val textMeasurer = rememberTextMeasurer()
     val clampedLevel = levelPercent.coerceIn(0f, 100f)
     val reducedMotion = CellSenseTheme.isReducedMotion
     val animatedLevel by animateFloatAsState(
@@ -54,12 +60,23 @@ fun SegmentedBatteryGauge(
         label = "SegmentedBatteryGaugeLevel",
     )
 
+    val scaleLabels = remember { listOf("0", "25", "50", "75", "100%") }
+    val scaleMeasured = remember(showScaleLabels, colors.onSurfaceMuted, labelStyle) {
+        if (showScaleLabels) {
+            scaleLabels.map { textMeasurer.measure(it, labelStyle.copy(color = colors.onSurfaceMuted)) }
+        } else {
+            emptyList()
+        }
+    }
+
     val clipPath = remember { Path() }
+    val barHeightDp = 16.dp
+    val totalHeightDp = if (showScaleLabels) 36.dp else barHeightDp
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(14.dp)
+            .height(totalHeightDp)
             .semantics {
                 contentDescription = accessibilityLabel
                 progressBarRangeInfo = ProgressBarRangeInfo(
@@ -69,6 +86,7 @@ fun SegmentedBatteryGauge(
                 )
             },
     ) {
+        val barHeightPx = barHeightDp.toPx()
         val gapPx = 4.dp.toPx()
         val cornerPx = 3.dp.toPx()
         val totalGap = gapPx * (segmentCount - 1)
@@ -84,16 +102,16 @@ fun SegmentedBatteryGauge(
             drawRoundRect(
                 color = trackColor,
                 topLeft = Offset(left, 0f),
-                size = Size(segmentWidth, size.height),
+                size = Size(segmentWidth, barHeightPx),
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
             )
 
-            // Resting subtle highlight in active charging cell bed without constant frame invalidation
+            // Subtle bed highlight in active frontier cell without continuous 120Hz frame invalidation
             if (isCharging && index == frontierIndex && animatedLevel < 99.5f && fillFraction < 0.999f) {
                 drawRoundRect(
-                    color = fillColor.copy(alpha = 0.22f),
+                    color = fillColor.copy(alpha = 0.20f),
                     topLeft = Offset(left, 0f),
-                    size = Size(segmentWidth, size.height),
+                    size = Size(segmentWidth, barHeightPx),
                     cornerRadius = CornerRadius(cornerPx, cornerPx),
                 )
             }
@@ -103,14 +121,14 @@ fun SegmentedBatteryGauge(
                     drawRoundRect(
                         color = fillColor,
                         topLeft = Offset(left, 0f),
-                        size = Size(segmentWidth, size.height),
+                        size = Size(segmentWidth, barHeightPx),
                         cornerRadius = CornerRadius(cornerPx, cornerPx),
                     )
                 } else {
                     clipPath.reset()
                     clipPath.addRoundRect(
                         RoundRect(
-                            rect = Rect(left, 0f, left + segmentWidth, size.height),
+                            rect = Rect(left, 0f, left + segmentWidth, barHeightPx),
                             cornerRadius = CornerRadius(cornerPx, cornerPx),
                         ),
                     )
@@ -118,16 +136,30 @@ fun SegmentedBatteryGauge(
                         drawRect(
                             color = fillColor,
                             topLeft = Offset(left, 0f),
-                            size = Size(segmentWidth * fillFraction, size.height),
+                            size = Size(segmentWidth * fillFraction, barHeightPx),
                         )
                     }
                 }
             }
         }
+
+        if (scaleMeasured.isNotEmpty()) {
+            val tickY = barHeightPx + 6.dp.toPx()
+            scaleMeasured.forEachIndexed { idx, layout ->
+                val frac = idx / 4f
+                val x = when (idx) {
+                    0 -> 0f
+                    scaleMeasured.lastIndex -> (size.width - layout.size.width).coerceAtLeast(0f)
+                    else -> (frac * size.width - layout.size.width / 2f)
+                        .coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f))
+                }
+                drawText(layout, topLeft = Offset(x, tickY))
+            }
+        }
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
+@Preview(showBackground = true, backgroundColor = 0xFF141415)
 @Composable
 private fun SegmentedBatteryGaugeChargingPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
@@ -136,11 +168,12 @@ private fun SegmentedBatteryGaugeChargingPreview() {
             fillColor = CellSenseTheme.colors.chargeFill,
             accessibilityLabel = "Battery charge 72 percent",
             isCharging = true,
+            showScaleLabels = true,
         )
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFF4F6F9)
+@Preview(showBackground = true, backgroundColor = 0xFFF5F5F7)
 @Composable
 private fun SegmentedBatteryGaugeDischargingPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.LIGHT, reducedMotionOverride = true) {
@@ -148,6 +181,7 @@ private fun SegmentedBatteryGaugeDischargingPreview() {
             levelPercent = 58f,
             fillColor = CellSenseTheme.colors.discharge,
             accessibilityLabel = "Battery charge 58 percent",
+            showScaleLabels = true,
         )
     }
 }

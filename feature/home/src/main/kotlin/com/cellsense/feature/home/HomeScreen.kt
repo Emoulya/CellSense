@@ -17,10 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.outlined.Battery5Bar
 import androidx.compose.material.icons.outlined.DeviceThermostat
 import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material3.Icon
@@ -111,7 +110,16 @@ fun HomeScreen(
     val colors = CellSenseTheme.colors
     val spacing = CellSenseTheme.spacing
     val activeAccent = if (state.isCharging) colors.charge else colors.discharge
-    val gaugeFill = if (state.isCharging) colors.chargeFill else colors.discharge
+    val heroAccent = when {
+        state.isFull -> colors.positive
+        state.isCharging -> colors.charge
+        else -> colors.discharge
+    }
+    val heroGaugeFill = when {
+        state.isFull -> colors.positive
+        state.isCharging -> colors.chargeFill
+        else -> colors.discharge
+    }
     val thermalStatusColor = when {
         state.temperatureCelsius >= 42f -> colors.negative
         state.temperatureCelsius > 35f -> colors.charge
@@ -152,11 +160,46 @@ fun HomeScreen(
             )
         }
 
-        // Signature Moment: Hero Level + 20-Segment Instrument Gauge + Status Line
-        Column(verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
+        // Signature Moment: Status Header Row + Hero % + 20-Segment Gauge with Scale Ticks
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(heroAccent),
+                    )
+                    Text(
+                        text = buildHeroStatusText(state),
+                        style = CellSenseTheme.typography.bodyStrong,
+                        color = heroAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (!state.isLoading) {
+                    Text(
+                        text = stringResource(UiR.string.home_live_interval, 1),
+                        style = CellSenseTheme.typography.label,
+                        color = colors.onSurfaceMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+
             Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = state.levelPercent.toString(),
@@ -165,36 +208,21 @@ fun HomeScreen(
                 )
                 Text(
                     text = "%",
-                    style = CellSenseTheme.typography.unitStrong,
+                    style = CellSenseTheme.typography.metricNumeral,
                     color = colors.onSurfaceMuted,
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
 
             SegmentedBatteryGauge(
                 levelPercent = state.levelPercent.toFloat(),
-                fillColor = gaugeFill,
+                fillColor = heroGaugeFill,
                 accessibilityLabel = "${state.levelPercent}%",
                 isCharging = state.isCharging && !state.isFull,
                 animate = isVisible,
+                trackColor = colors.surfaceRaised,
+                showScaleLabels = true,
             )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = if (state.isCharging) Icons.Filled.Bolt else Icons.Outlined.Battery5Bar,
-                    contentDescription = null,
-                    tint = activeAccent,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = buildHeroStatusText(state),
-                    style = CellSenseTheme.typography.bodyStrong,
-                    color = activeAccent,
-                )
-            }
         }
 
         // Electrical Telemetry Section: Integrated 3-Column Strip + Rate + Session & Health Pair

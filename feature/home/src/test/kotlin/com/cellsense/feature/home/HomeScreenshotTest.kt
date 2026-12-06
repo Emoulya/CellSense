@@ -62,6 +62,31 @@ class HomeScreenshotTest {
         composeRule.onRoot().captureRoboImage()
     }
 
+    @Test
+    fun captureHomeFullDark() {
+        composeRule.setContent {
+            CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
+                HomeScreen(
+                    state = sampleChargingState().copy(
+                        levelPercent = 100,
+                        isFull = true,
+                        status = ChargeStatus.FULL,
+                        currentMa = 40,
+                        powerWatts = 0.2f,
+                        timeToFullMs = null,
+                    ),
+                    onTemperatureClick = {},
+                    onVoltageClick = {},
+                    onCurrentClick = {},
+                    onWattageClick = {},
+                    onDischargeClick = {},
+                    onHealthClick = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage()
+    }
+
     private fun sampleChargingState() = HomeUiState(
         isLoading = false,
         levelPercent = 72,
