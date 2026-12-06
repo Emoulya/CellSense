@@ -1,6 +1,8 @@
 package com.cellsense.feature.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,36 +19,25 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Battery5Bar
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.DeviceThermostat
-import androidx.compose.material.icons.outlined.ElectricMeter
-import androidx.compose.material.icons.outlined.HourglassBottom
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.NorthEast
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cellsense.core.designsystem.components.ChartAreaFillStyle
@@ -54,9 +45,10 @@ import com.cellsense.core.designsystem.components.ChartAxisPosition
 import com.cellsense.core.designsystem.components.ChartPoint
 import com.cellsense.core.designsystem.components.DualAxisProfileChart
 import com.cellsense.core.designsystem.components.LabHeaderChip
-import com.cellsense.core.designsystem.components.LabIconBadge
 import com.cellsense.core.designsystem.components.LabLineChart
 import com.cellsense.core.designsystem.components.LabOutlineDivider
+import com.cellsense.core.designsystem.components.LabStatColumn
+import com.cellsense.core.designsystem.components.LabStatSummaryCard
 import com.cellsense.core.designsystem.components.LabStatusChip
 import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.components.SegmentedBatteryGauge
@@ -120,6 +112,14 @@ fun HomeScreen(
     val spacing = CellSenseTheme.spacing
     val activeAccent = if (state.isCharging) colors.charge else colors.discharge
     val gaugeFill = if (state.isCharging) colors.chargeFill else colors.discharge
+    val thermalStatusColor = when {
+        state.temperatureCelsius >= 42f -> colors.negative
+        state.temperatureCelsius > 35f -> colors.charge
+        else -> colors.positive
+    }
+
+    var scrubLevelIndex by remember(state.isCharging) { mutableStateOf<Int?>(null) }
+    var scrubProfileIndex by remember(state.isCharging) { mutableStateOf<Int?>(null) }
 
     Column(
         modifier = modifier
@@ -128,10 +128,10 @@ fun HomeScreen(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = spacing.screenMargin)
-            .padding(top = 20.dp, bottom = 28.dp),
+            .padding(top = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(spacing.sectionGap),
     ) {
-        // Header
+        // Unified Top Header: Product Wordmark + Calibrated Thermal Chip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -148,10 +148,11 @@ fun HomeScreen(
                 icon = Icons.Outlined.DeviceThermostat,
                 onClick = onTemperatureClick,
                 accessibilityLabel = stringResource(UiR.string.cd_open_temperature),
+                statusDotColor = thermalStatusColor,
             )
         }
 
-        // Hero Section: Level + 20-Segment Gauge + Status Line
+        // Signature Moment: Hero Level + 20-Segment Instrument Gauge + Status Line
         Column(verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -164,9 +165,9 @@ fun HomeScreen(
                 )
                 Text(
                     text = "%",
-                    style = CellSenseTheme.typography.unit,
+                    style = CellSenseTheme.typography.unitStrong,
                     color = colors.onSurfaceMuted,
-                    modifier = Modifier.padding(bottom = 14.dp),
+                    modifier = Modifier.padding(bottom = 12.dp),
                 )
             }
 
@@ -178,7 +179,6 @@ fun HomeScreen(
                 animate = isVisible,
             )
 
-            val statusText = buildHeroStatusText(state)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -190,14 +190,14 @@ fun HomeScreen(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = statusText,
-                    style = CellSenseTheme.typography.body,
+                    text = buildHeroStatusText(state),
+                    style = CellSenseTheme.typography.bodyStrong,
                     color = activeAccent,
                 )
             }
         }
 
-        // Live Electrical Metrics + Rate + Life/Health Cards
+        // Electrical Telemetry Section: Integrated 3-Column Strip + Rate + Session & Health Pair
         Column(verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -211,67 +211,38 @@ fun HomeScreen(
                     modifier = Modifier.sectionHeading(),
                 )
                 Text(
-                    text = stringResource(UiR.string.home_real_time_badge),
+                    text = stringResource(UiR.string.home_live_sensor_badge),
                     style = CellSenseTheme.typography.label,
                     color = colors.onSurfaceMuted,
                 )
             }
 
-            // 3-Column Electrical Readouts: Voltage, Current, Power
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ElectricalMetricTile(
-                    title = stringResource(UiR.string.metric_voltage),
-                    value = TelemetryFormatters.formatVoltageV(state.voltageMv),
-                    unit = "V",
-                    subtitle = stringResource(UiR.string.metric_cell_voltage),
-                    icon = Icons.Outlined.ElectricMeter,
-                    iconTint = colors.discharge,
-                    valueColor = colors.onSurface,
-                    onClick = onVoltageClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-
-                ElectricalMetricTile(
-                    title = stringResource(UiR.string.metric_current),
-                    value = TelemetryFormatters.formatCurrentMa(state.currentMa, signed = true, includeUnit = false),
-                    unit = "mA",
-                    subtitle = stringResource(
-                        if (state.isCharging) UiR.string.metric_input_current else UiR.string.metric_output_current,
+            // Unified 3-column Hairline Instrument Strip (Voltage · Current · Power)
+            LabStatSummaryCard(
+                columns = listOf(
+                    LabStatColumn(
+                        label = stringResource(UiR.string.metric_voltage),
+                        value = TelemetryFormatters.formatVoltageVWithUnit(state.voltageMv),
+                        subtitle = "${stringResource(UiR.string.metric_cell_voltage)} ›",
+                        onClick = onVoltageClick,
                     ),
-                    icon = if (state.isCharging) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
-                    iconTint = activeAccent,
-                    valueColor = activeAccent,
-                    onClick = onCurrentClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-
-                ElectricalMetricTile(
-                    title = stringResource(UiR.string.metric_power),
-                    value = TelemetryFormatters.formatPowerWatts(state.powerWatts, includeUnit = false),
-                    unit = "W",
-                    subtitle = stringResource(
-                        if (state.isCharging) UiR.string.metric_live_power else UiR.string.metric_live_draw,
+                    LabStatColumn(
+                        label = stringResource(UiR.string.metric_current),
+                        value = TelemetryFormatters.formatCurrentMa(state.currentMa, signed = true, includeUnit = true),
+                        valueColor = activeAccent,
+                        subtitle = "${stringResource(if (state.isCharging) UiR.string.metric_input_current else UiR.string.metric_output_current)} ›",
+                        onClick = onCurrentClick,
                     ),
-                    icon = Icons.Outlined.Bolt,
-                    iconTint = colors.positive,
-                    valueColor = colors.onSurface,
-                    onClick = onWattageClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-            }
+                    LabStatColumn(
+                        label = stringResource(UiR.string.metric_power),
+                        value = TelemetryFormatters.formatPowerWatts(state.powerWatts, includeUnit = true),
+                        subtitle = "${stringResource(if (state.isCharging) UiR.string.metric_live_power else UiR.string.metric_live_draw)} ›",
+                        onClick = onWattageClick,
+                    ),
+                ),
+            )
 
-            // Rate Card (Charging speed / Discharge rate)
+            // Rate Card (quiet chrome, single active accent for speed tier & readout)
             LabSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = 16.dp,
@@ -281,32 +252,21 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        LabIconBadge(
-                            icon = Icons.Outlined.Speed,
-                            tint = activeAccent,
-                            size = 40.dp,
-                            iconSize = 20.dp,
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(
+                                if (state.isCharging) UiR.string.home_charging_speed else UiR.string.home_discharge_rate,
+                            ),
+                            style = CellSenseTheme.typography.sectionTitle,
+                            color = colors.onSurface,
                         )
-                        Column {
-                            Text(
-                                text = stringResource(
-                                    if (state.isCharging) UiR.string.home_charging_speed else UiR.string.home_discharge_rate,
-                                ),
-                                style = CellSenseTheme.typography.sectionTitle,
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (state.isCharging) UiR.string.home_current_charge_rate else UiR.string.home_current_drain_rate,
-                                ),
-                                style = CellSenseTheme.typography.label,
-                                color = colors.onSurfaceMuted,
-                            )
-                        }
+                        Text(
+                            text = stringResource(
+                                if (state.isCharging) UiR.string.home_current_charge_rate else UiR.string.home_current_drain_rate,
+                            ),
+                            style = CellSenseTheme.typography.label,
+                            color = colors.onSurfaceMuted,
+                        )
                     }
 
                     val tierLabel = if (state.isCharging) {
@@ -325,47 +285,35 @@ fun HomeScreen(
                     LabStatusChip(text = tierLabel, accentColor = activeAccent)
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val rateText = if (state.isCharging) {
-                            TelemetryFormatters.formatSignedRate(state.chargeRatePctPerMin)
-                        } else {
-                            TelemetryFormatters.formatSignedRate(-state.drainRatePctPerHour)
-                        }
-                        val rateUnit = stringResource(
-                            if (state.isCharging) UiR.string.rate_per_min else UiR.string.rate_per_hr,
-                        )
-                        Text(
-                            text = rateText,
-                            style = CellSenseTheme.typography.readoutNumeral,
-                            color = activeAccent,
-                        )
-                        Text(
-                            text = rateUnit,
-                            style = CellSenseTheme.typography.unit,
-                            color = colors.onSurfaceMuted,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        )
+                    val rateText = if (state.isCharging) {
+                        TelemetryFormatters.formatSignedRate(state.chargeRatePctPerMin)
+                    } else {
+                        TelemetryFormatters.formatSignedRate(-state.drainRatePctPerHour)
                     }
-                    Icon(
-                        imageVector = if (state.isCharging) Icons.Filled.BatteryChargingFull else Icons.Outlined.Battery5Bar,
-                        contentDescription = null,
-                        tint = activeAccent.copy(alpha = 0.7f),
-                        modifier = Modifier.size(24.dp),
+                    val rateUnit = stringResource(
+                        if (state.isCharging) UiR.string.rate_per_min else UiR.string.rate_per_hr,
+                    )
+                    Text(
+                        text = rateText,
+                        style = CellSenseTheme.typography.readoutNumeral,
+                        color = activeAccent,
+                    )
+                    Text(
+                        text = rateUnit,
+                        style = CellSenseTheme.typography.unit,
+                        color = colors.onSurfaceMuted,
+                        modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
             }
 
-            // 2-Column Cards: Estimated Battery Life & Battery Health
+            // 2-Column Overview Cards: Discharge Session & Battery Health
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -383,49 +331,19 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxHeight(),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            LabIconBadge(
-                                icon = Icons.Outlined.HourglassBottom,
-                                tint = colors.discharge,
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = stringResource(UiR.string.home_estimated_life),
-                                    style = CellSenseTheme.typography.label,
-                                    color = colors.onSurfaceMuted,
-                                )
-                                Text(
-                                    text = state.estimatedTotalLifeMs?.let {
-                                        TelemetryFormatters.formatDurationMillis(it)
-                                    } ?: stringResource(UiR.string.not_available),
-                                    style = CellSenseTheme.typography.metricNumeral,
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                )
-                                val screenOnText = state.estimatedScreenOnLeftMs?.let {
-                                    stringResource(UiR.string.home_screen_on_est, TelemetryFormatters.formatDurationMillis(it))
-                                } ?: stringResource(UiR.string.not_available)
-                                Text(
-                                    text = screenOnText,
-                                    style = CellSenseTheme.typography.label,
-                                    color = colors.onSurfaceMuted,
-                                )
-                            }
-                        }
-
-                        Column {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            LabOutlineDivider()
-                            Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = stringResource(UiR.string.home_based_on_usage),
+                                    text = stringResource(UiR.string.home_discharge_session),
                                     style = CellSenseTheme.typography.label,
                                     color = colors.onSurfaceMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 Icon(
                                     imageVector = Icons.Outlined.NorthEast,
@@ -434,6 +352,38 @@ fun HomeScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
+
+                            Text(
+                                text = state.estimatedTotalLifeMs?.let {
+                                    TelemetryFormatters.formatDurationMillis(it)
+                                } ?: stringResource(UiR.string.not_available),
+                                style = CellSenseTheme.typography.metricNumeral,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                            )
+
+                            val screenOnText = state.estimatedScreenOnLeftMs?.let {
+                                stringResource(UiR.string.home_screen_on_est, TelemetryFormatters.formatDurationMillis(it))
+                            } ?: stringResource(UiR.string.not_available)
+                            Text(
+                                text = screenOnText,
+                                style = CellSenseTheme.typography.label,
+                                color = colors.onSurfaceMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Column {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            LabOutlineDivider()
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(UiR.string.home_session_details),
+                                style = CellSenseTheme.typography.labelStrong,
+                                color = colors.onSurfaceMuted,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -449,83 +399,87 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxHeight(),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                LabIconBadge(
-                                    icon = Icons.Outlined.MonitorHeart,
-                                    tint = colors.positive,
-                                )
-                                val healthLabel = when (state.healthTier) {
-                                    BatteryHealthTier.GOOD -> stringResource(UiR.string.health_good)
-                                    BatteryHealthTier.FAIR -> stringResource(UiR.string.health_fair)
-                                    BatteryHealthTier.POOR -> stringResource(UiR.string.health_poor)
-                                    BatteryHealthTier.CALIBRATING -> stringResource(UiR.string.health_calibrating)
-                                }
-                                val healthColor = when (state.healthTier) {
-                                    BatteryHealthTier.GOOD, BatteryHealthTier.CALIBRATING -> colors.positive
-                                    BatteryHealthTier.FAIR -> colors.charge
-                                    BatteryHealthTier.POOR -> colors.negative
-                                }
-                                LabStatusChip(
-                                    text = healthLabel,
-                                    accentColor = healthColor,
-                                    leadingIcon = Icons.Outlined.Verified,
-                                )
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
                                     text = stringResource(UiR.string.home_battery_health),
                                     style = CellSenseTheme.typography.label,
                                     color = colors.onSurfaceMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Row(
-                                    verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = state.healthPercent.toString(),
-                                        style = CellSenseTheme.typography.metricNumeral,
-                                        color = colors.onSurface,
-                                    )
-                                    Text(
-                                        text = "%",
-                                        style = CellSenseTheme.typography.unit,
-                                        color = colors.onSurfaceMuted,
-                                        modifier = Modifier.padding(bottom = 3.dp),
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(
-                                        UiR.string.home_capacity_pair,
-                                        TelemetryFormatters.formatCapacityMah(state.estimatedCapMah, includeUnit = false),
-                                        TelemetryFormatters.formatCapacityMah(state.designCapMah, includeUnit = true),
-                                    ),
-                                    style = CellSenseTheme.typography.label,
-                                    color = colors.onSurfaceMuted,
+                                Icon(
+                                    imageVector = Icons.Outlined.NorthEast,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceMuted,
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
+
+                            val healthLabel = when (state.healthTier) {
+                                BatteryHealthTier.GOOD -> stringResource(UiR.string.health_good)
+                                BatteryHealthTier.FAIR -> stringResource(UiR.string.health_fair)
+                                BatteryHealthTier.POOR -> stringResource(UiR.string.health_poor)
+                                BatteryHealthTier.CALIBRATING -> stringResource(UiR.string.health_calibrating)
+                            }
+                            val healthColor = when (state.healthTier) {
+                                BatteryHealthTier.GOOD, BatteryHealthTier.CALIBRATING -> colors.positive
+                                BatteryHealthTier.FAIR -> colors.charge
+                                BatteryHealthTier.POOR -> colors.negative
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "${state.healthPercent}%",
+                                    style = CellSenseTheme.typography.metricNumeral,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = healthLabel,
+                                    style = CellSenseTheme.typography.labelStrong,
+                                    color = healthColor,
+                                    modifier = Modifier.padding(bottom = 3.dp),
+                                    maxLines = 1,
+                                )
+                            }
+
+                            Text(
+                                text = stringResource(
+                                    UiR.string.home_capacity_pair,
+                                    TelemetryFormatters.formatCapacityMah(state.estimatedCapMah, includeUnit = false),
+                                    TelemetryFormatters.formatCapacityMah(state.designCapMah, includeUnit = true),
+                                ),
+                                style = CellSenseTheme.typography.label,
+                                color = colors.onSurfaceMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
 
                         Column {
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             val fraction = (state.healthPercent / 100f).coerceIn(0.05f, 1f)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CellSenseTheme.shapes.chip)
+                                    .height(4.dp)
+                                    .clip(CellSenseTheme.shapes.pill)
                                     .background(colors.outline),
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(fraction)
                                         .fillMaxHeight()
-                                        .clip(CellSenseTheme.shapes.chip)
+                                        .clip(CellSenseTheme.shapes.pill)
                                         .background(colors.positive),
                                 )
                             }
@@ -535,12 +489,12 @@ fun HomeScreen(
             }
         }
 
-        // Chart 1: Charging/Discharge Power by Level
+        // Chart 1: Charging / Discharge Power by Level (interactive scrubbable)
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
-            contentPadding = 20.dp,
+            contentPadding = 16.dp,
         ) {
+            val activeScrubLevel = scrubLevelIndex?.takeIf { it in state.powerByLevelPoints.indices }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -552,12 +506,27 @@ fun HomeScreen(
                     ),
                     style = CellSenseTheme.typography.sectionTitle,
                     color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = if (state.isCharging) "0–100%" else "100–0%",
-                    style = CellSenseTheme.typography.label,
-                    color = colors.onSurfaceMuted,
-                )
+                if (activeScrubLevel != null) {
+                    val pt = state.powerByLevelPoints[activeScrubLevel]
+                    val levelPct = if (state.isCharging) {
+                        (pt.xFraction * 100f).roundToInt()
+                    } else {
+                        ((1f - pt.xFraction) * 100f).roundToInt()
+                    }
+                    HomeLiveResetPill(
+                        label = "$levelPct% · ${TelemetryFormatters.formatPowerWatts(pt.yValue)}",
+                        onClick = { scrubLevelIndex = null },
+                        accentColor = activeAccent,
+                    )
+                } else {
+                    Text(
+                        text = if (state.isCharging) "0–100%" else "100–0%",
+                        style = CellSenseTheme.typography.label,
+                        color = colors.onSurfaceMuted,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -589,11 +558,13 @@ fun HomeScreen(
                 yAxisPosition = ChartAxisPosition.LEFT,
                 areaFillStyle = ChartAreaFillStyle.FLAT_12_PERCENT,
                 lineWidth = 2.dp,
-                dashedGrid = false,
+                dashedGrid = true,
                 showVerticalGrid = false,
                 showEndpointDot = true,
                 markerPointLabel = "${state.levelPercent}%",
-                chartHeight = 140.dp,
+                chartHeight = 148.dp,
+                selectedIndex = activeScrubLevel,
+                onPointScrubbed = { scrubLevelIndex = it },
                 accessibilityLabel = stringResource(
                     if (state.isCharging) UiR.string.home_charging_power_by_level else UiR.string.home_discharge_power_by_level,
                 ),
@@ -620,12 +591,12 @@ fun HomeScreen(
             )
         }
 
-        // Chart 2: Charging / Discharge Profile (Dual Axis)
+        // Chart 2: Charging / Discharge Profile (Dual Axis, interactive scrubbable)
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
-            contentPadding = 20.dp,
+            contentPadding = 16.dp,
         ) {
+            val activeScrubProfile = scrubProfileIndex?.takeIf { it in state.profilePowerPoints.indices }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -639,19 +610,34 @@ fun HomeScreen(
                         style = CellSenseTheme.typography.sectionTitle,
                         color = colors.onSurface,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = stringResource(
-                                if (state.isCharging) UiR.string.home_legend_charging_speed else UiR.string.home_legend_drain_rate,
-                            ),
-                            style = CellSenseTheme.typography.label,
-                            color = activeAccent,
+                    if (activeScrubProfile != null) {
+                        val wattsPt = state.profilePowerPoints[activeScrubProfile]
+                        val tempPt = state.profileTempPoints.getOrNull(activeScrubProfile)
+                        val readout = if (tempPt != null) {
+                            "${TelemetryFormatters.formatPowerWatts(wattsPt.yValue)} · ${TelemetryFormatters.formatTemperature(tempPt.yValue, state.temperatureUnit)}"
+                        } else {
+                            TelemetryFormatters.formatPowerWatts(wattsPt.yValue)
+                        }
+                        HomeLiveResetPill(
+                            label = readout,
+                            onClick = { scrubProfileIndex = null },
+                            accentColor = activeAccent,
                         )
-                        Text(
-                            text = stringResource(UiR.string.home_legend_temperature),
-                            style = CellSenseTheme.typography.label,
-                            color = colors.onSurfaceMuted,
-                        )
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = stringResource(
+                                    if (state.isCharging) UiR.string.home_legend_charging_speed else UiR.string.home_legend_drain_rate,
+                                ),
+                                style = CellSenseTheme.typography.labelStrong,
+                                color = activeAccent,
+                            )
+                            Text(
+                                text = stringResource(UiR.string.home_legend_temperature),
+                                style = CellSenseTheme.typography.label,
+                                color = colors.onSurfaceMuted,
+                            )
+                        }
                     }
                 }
                 Text(
@@ -718,6 +704,8 @@ fun HomeScreen(
                 stageLabels = stageLabels,
                 xLabels = profileXLabels,
                 accentColor = activeAccent,
+                selectedIndex = activeScrubProfile,
+                onPointScrubbed = { scrubProfileIndex = it },
                 accessibilityLabel = stringResource(
                     if (state.isCharging) UiR.string.home_charging_profile else UiR.string.home_discharge_profile,
                 ),
@@ -750,66 +738,33 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ElectricalMetricTile(
-    title: String,
-    value: String,
-    unit: String,
-    subtitle: String,
-    icon: ImageVector,
-    iconTint: Color,
-    valueColor: Color,
+private fun HomeLiveResetPill(
+    label: String,
+    accentColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val colors = CellSenseTheme.colors
-    LabSurfaceCard(
-        onClick = onClick,
-        modifier = modifier,
-        contentPadding = 12.dp,
+    Row(
+        modifier = Modifier
+            .clip(CellSenseTheme.shapes.control)
+            .background(colors.surfaceRaised)
+            .border(1.dp, colors.outline, CellSenseTheme.shapes.control)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            LabIconBadge(icon = icon, tint = iconTint)
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = title,
-                    style = CellSenseTheme.typography.label,
-                    color = colors.onSurfaceMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = value,
-                        style = CellSenseTheme.typography.metricNumeral.copy(
-                            fontSize = 21.sp,
-                            lineHeight = 25.sp,
-                        ),
-                        color = valueColor,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Text(
-                        text = unit,
-                        style = CellSenseTheme.typography.unit.copy(fontSize = 12.sp),
-                        color = colors.onSurfaceMuted,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                Text(
-                    text = subtitle,
-                    style = CellSenseTheme.typography.label.copy(fontSize = 11.sp),
-                    color = colors.onSurfaceMuted,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        Text(
+            text = label,
+            style = CellSenseTheme.typography.labelStrong,
+            color = accentColor,
+            maxLines = 1,
+        )
+        Text(
+            text = "×",
+            style = CellSenseTheme.typography.labelStrong,
+            color = colors.onSurfaceMuted,
+        )
     }
 }
 
@@ -829,7 +784,7 @@ private fun buildHeroStatusText(state: HomeUiState): String = when {
     else -> stringResource(UiR.string.home_discharging_active)
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun HomeScreenChargingPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
