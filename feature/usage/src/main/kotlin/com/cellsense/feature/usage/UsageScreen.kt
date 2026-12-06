@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -62,18 +64,21 @@ import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.components.SegmentedPillBar
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
+import com.cellsense.core.model.UsageBucketKind
 import com.cellsense.core.model.UsageSortMode
 import com.cellsense.core.ui.accessibility.sectionHeading
 import com.cellsense.core.ui.format.TelemetryFormatters
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.cellsense.core.ui.R as UiR
 
 @Composable
 fun UsageRoute(
     modifier: Modifier = Modifier,
+    isVisible: Boolean = true,
     viewModel: UsageViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -85,6 +90,14 @@ fun UsageRoute(
             skipInitialResume = false
         } else {
             viewModel.refreshPermission()
+        }
+    }
+
+    LaunchedEffect(isVisible) {
+        if (!isVisible) return@LaunchedEffect
+        while (true) {
+            viewModel.syncClockAndRefresh()
+            delay(30_000L)
         }
     }
 
@@ -210,15 +223,25 @@ fun UsageScreen(
             val activeBar = state.dailyBars.getOrNull(state.selectedDayIndex)
             val heroValue = when {
                 state.periodScope == UsagePeriodScope.SEVEN_DAYS && state.dailyAvgScreenOnMs > 0L ->
-                    TelemetryFormatters.formatDurationMillis(state.dailyAvgScreenOnMs)
+                    TelemetryFormatters.formatUsageDurationMillis(state.dailyAvgScreenOnMs)
                 activeBar != null -> activeBar.valueText
-                state.dailyAvgScreenOnMs > 0L -> TelemetryFormatters.formatDurationMillis(state.dailyAvgScreenOnMs)
+                state.dailyAvgScreenOnMs > 0L -> TelemetryFormatters.formatUsageDurationMillis(state.dailyAvgScreenOnMs)
                 else -> stringResource(UiR.string.not_available)
             }
             val avgText = if (state.dailyAvgScreenOnMs > 0L) {
-                TelemetryFormatters.formatDurationMillis(state.dailyAvgScreenOnMs)
+                TelemetryFormatters.formatUsageDurationMillis(state.dailyAvgScreenOnMs)
             } else {
                 stringResource(UiR.string.not_available)
+            }
+            val total7dText = if (state.sevenDayTotalScreenOnMs > 0L) {
+                TelemetryFormatters.formatUsageDurationMillis(state.sevenDayTotalScreenOnMs)
+            } else {
+                stringResource(UiR.string.not_available)
+            }
+            val chartSubtitle = if (state.periodScope == UsagePeriodScope.SEVEN_DAYS) {
+                stringResource(UiR.string.usage_7d_total_inline, total7dText)
+            } else {
+                stringResource(UiR.string.usage_daily_avg_inline, avgText)
             }
 
             LabSurfaceCard(
@@ -241,7 +264,7 @@ fun UsageScreen(
                             maxLines = 1,
                         )
                         Text(
-                            text = stringResource(UiR.string.usage_daily_avg_inline, avgText),
+                            text = chartSubtitle,
                             style = CellSenseTheme.typography.label,
                             color = colors.onSurfaceMuted,
                         )
@@ -324,7 +347,7 @@ fun UsageScreen(
             }
 
             val screenText = if (state.selectedScreenOnMs > 0L) {
-                TelemetryFormatters.formatDurationMillis(state.selectedScreenOnMs)
+                TelemetryFormatters.formatUsageDurationMillis(state.selectedScreenOnMs)
             } else {
                 stringResource(UiR.string.not_available)
             }
@@ -351,6 +374,20 @@ fun UsageScreen(
                     ),
                 ),
             )
+            state.dataCoveragePercent?.let { coveragePct ->
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(UiR.string.usage_coverage_warning, coveragePct),
+                    style = CellSenseTheme.typography.label,
+                    color = colors.charge,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CellSenseTheme.shapes.chip)
+                        .background(colors.surface)
+                        .border(1.dp, colors.outline, CellSenseTheme.shapes.chip)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
             Spacer(modifier = Modifier.height(spacing.sectionGap))
         }
 
@@ -457,32 +494,66 @@ private fun AppUsageBreakdownCard(
         isSystemOrBackground = row.isSystemOrBackground,
         ioDispatcher = ioDispatcher,
     )
-    val displayTitle = if (row.isSystemOrBackground) {
-        stringResource(UiR.string.usage_system_background)
-    } else {
-        row.appLabel
+    val displayTitle = when (row.bucketKind) {
+        UsageBucketKind.SCREEN_OFF_STANDBY -> stringResource(UiR.string.usage_screen_off_standby)
+        UsageBucketKind.SYSTEM_LAUNCHER -> stringResource(UiR.string.usage_system_launcher)
+        UsageBucketKind.LEGACY_SYSTEM_BACKGROUND -> stringResource(UiR.string.usage_system_background)
+        UsageBucketKind.USER_APP -> row.appLabel
     }
 
-    val durationText = TelemetryFormatters.formatDurationMillis(row.foregroundMs)
-    val hasMeasuredMah = row.measuredMah > 0
-    val mahText = if (hasMeasuredMah) {
-        TelemetryFormatters.formatCapacityMah(row.measuredMah)
+    val isStandbyBucket = row.bucketKind == UsageBucketKind.SCREEN_OFF_STANDBY
+    val durationText = TelemetryFormatters.formatUsageDurationMillis(row.foregroundMs)
+    val effectiveMah = if (row.isEstimated) row.estimatedMah else row.measuredMah
+    val hasDisplayMah = !row.isOutlier && effectiveMah > 0
+    val formattedMah = if (hasDisplayMah) {
+        TelemetryFormatters.formatCapacityMah(effectiveMah)
     } else {
         stringResource(UiR.string.not_available)
     }
+    val measuredMahText = TelemetryFormatters.formatCapacityMah(row.measuredMah)
 
     val subtitle = when {
-        sortMode == UsageSortMode.BY_TIME && hasMeasuredMah ->
-            "$mahText · ${row.screenSharePercent}%"
+        isStandbyBucket -> stringResource(UiR.string.usage_standby_meta)
+        row.isOutlier -> if (row.screenSharePercent > 0) {
+            stringResource(UiR.string.usage_app_share_meta, durationText, row.screenSharePercent)
+        } else {
+            durationText
+        }
+        sortMode == UsageSortMode.BY_TIME && hasDisplayMah -> {
+            val mahLabel = if (row.isEstimated) {
+                stringResource(UiR.string.usage_est_prefix, formattedMah)
+            } else {
+                formattedMah
+            }
+            "$mahLabel · ${row.screenSharePercent}%"
+        }
+        row.isEstimated && row.measuredMah > 0 ->
+            stringResource(UiR.string.usage_app_measured_sub, durationText, row.screenSharePercent, measuredMahText)
+        row.isEstimated ->
+            stringResource(UiR.string.usage_app_share_est_meta, durationText, row.screenSharePercent)
         row.screenSharePercent > 0 ->
             stringResource(UiR.string.usage_app_share_meta, durationText, row.screenSharePercent)
         else -> durationText
     }
-    val primaryReadout = if (sortMode == UsageSortMode.BY_TIME) durationText else mahText
+
+    val primaryReadout = when {
+        row.isOutlier && sortMode == UsageSortMode.BY_BATTERY -> stringResource(UiR.string.usage_outlier_badge)
+        sortMode == UsageSortMode.BY_TIME && !isStandbyBucket -> durationText
+        row.isEstimated && hasDisplayMah -> stringResource(UiR.string.usage_est_prefix, formattedMah)
+        else -> formattedMah
+    }
     val primaryColor = when {
-        sortMode == UsageSortMode.BY_TIME -> colors.discharge
-        hasMeasuredMah -> colors.discharge
+        row.isOutlier -> colors.negative
+        sortMode == UsageSortMode.BY_TIME && !isStandbyBucket -> colors.discharge
+        hasDisplayMah && isStandbyBucket -> colors.onSurfaceMuted
+        hasDisplayMah -> colors.discharge
         else -> colors.onSurfaceMuted
+    }
+    val barColor = when {
+        row.isOutlier -> colors.negative.copy(alpha = 0.45f)
+        isStandbyBucket -> colors.onSurfaceMuted
+        row.bucketKind == UsageBucketKind.SYSTEM_LAUNCHER || row.isSystemOrBackground -> colors.charge
+        else -> colors.discharge
     }
 
     LabSurfaceCard(
@@ -510,9 +581,19 @@ private fun AppUsageBreakdownCard(
                     )
                 } else {
                     Icon(
-                        imageVector = if (row.isSystemOrBackground) Icons.Outlined.Memory else Icons.Outlined.Apps,
+                        imageVector = when (row.bucketKind) {
+                            UsageBucketKind.SCREEN_OFF_STANDBY -> Icons.Outlined.DarkMode
+                            UsageBucketKind.SYSTEM_LAUNCHER,
+                            UsageBucketKind.LEGACY_SYSTEM_BACKGROUND -> Icons.Outlined.Memory
+                            UsageBucketKind.USER_APP -> Icons.Outlined.Apps
+                        },
                         contentDescription = null,
-                        tint = if (row.isSystemOrBackground) colors.charge else colors.discharge,
+                        tint = when (row.bucketKind) {
+                            UsageBucketKind.SCREEN_OFF_STANDBY -> colors.onSurfaceMuted
+                            UsageBucketKind.SYSTEM_LAUNCHER,
+                            UsageBucketKind.LEGACY_SYSTEM_BACKGROUND -> colors.charge
+                            UsageBucketKind.USER_APP -> colors.discharge
+                        },
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -555,13 +636,13 @@ private fun AppUsageBreakdownCard(
                 .clip(CellSenseTheme.shapes.pill)
                 .background(colors.outline),
         ) {
-            if (row.progressFraction > 0f) {
+            if (row.progressFraction > 0f && !row.isOutlier) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(row.progressFraction.coerceIn(0.02f, 1f))
                         .fillMaxHeight()
                         .clip(CellSenseTheme.shapes.pill)
-                        .background(colors.discharge),
+                        .background(barColor),
                 )
             }
         }

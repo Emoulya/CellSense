@@ -114,7 +114,7 @@ class AndroidForegroundAppSource @Inject constructor(
                 events = events,
                 sliceStartMs = startMs,
                 sliceEndMs = endMs,
-                isScreenOnNow = isScreenOn,
+                isScreenOnNow = powerManager?.isInteractive ?: isScreenOn,
                 launcherPackages = resolveLauncherPackages(),
                 appLabelResolver = ::resolveAppLabel,
             )

@@ -27,8 +27,17 @@ interface UsageDao {
     @Query("SELECT * FROM app_drain_daily WHERE epochDay = :epochDay")
     suspend fun getAppDrainForDay(epochDay: Long): List<AppDrainDailyEntity>
 
+    @Query("SELECT * FROM app_drain_daily WHERE epochDay = :epochDay")
+    fun observeAppDrainForDay(epochDay: Long): Flow<List<AppDrainDailyEntity>>
+
     @Query("SELECT * FROM app_drain_daily WHERE epochDay >= :sinceEpochDay")
     fun observeAppDrainSince(sinceEpochDay: Long): Flow<List<AppDrainDailyEntity>>
+
+    @Query("SELECT * FROM app_drain_daily WHERE packageName = :packageName AND epochDay >= :sinceEpochDay ORDER BY epochDay ASC")
+    fun observeAppDrainForPackage(packageName: String, sinceEpochDay: Long): Flow<List<AppDrainDailyEntity>>
+
+    @Query("DELETE FROM app_drain_daily WHERE epochDay = :epochDay AND packageName IN (:packageNames)")
+    suspend fun deleteAppDrainPackages(epochDay: Long, packageNames: List<String>)
 
     @Query("DELETE FROM daily_screen_usage WHERE epochDay < :olderThanEpochDay")
     suspend fun deleteOldDailyUsage(olderThanEpochDay: Long)
@@ -44,6 +53,21 @@ interface UsageDao {
         dailyEntries.forEach { upsertDailyScreenUsage(it) }
         if (appEntries.isNotEmpty()) {
             upsertAppDrain(appEntries)
+        }
+    }
+
+    @Transaction
+    suspend fun reconcileDay(
+        daily: DailyScreenUsageEntity,
+        upserts: List<AppDrainDailyEntity>,
+        obsoletePackages: List<String>,
+    ) {
+        upsertDailyScreenUsage(daily)
+        if (obsoletePackages.isNotEmpty()) {
+            deleteAppDrainPackages(daily.epochDay, obsoletePackages)
+        }
+        if (upserts.isNotEmpty()) {
+            upsertAppDrain(upserts)
         }
     }
 }

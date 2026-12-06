@@ -13,7 +13,9 @@ import com.cellsense.core.model.DailyScreenUsage
 import com.cellsense.core.model.DischargeSession
 import com.cellsense.core.model.HealthMeasurement
 import com.cellsense.core.model.PluggedType
+import com.cellsense.core.model.ScreenOnSource
 import com.cellsense.core.model.TelemetrySample
+import com.cellsense.core.model.UsageBucketKind
 
 fun TelemetrySampleEntity.toDomain(): TelemetrySample = TelemetrySample(
     id = id,
@@ -144,6 +146,8 @@ fun DailyScreenUsageEntity.toDomain(): DailyScreenUsage = DailyScreenUsage(
     screenOnMs = screenOnMs,
     screenOffMs = screenOffMs,
     totalDrainMah = totalDrainMah,
+    screenOnSource = ScreenOnSource.fromCode(screenOnSource),
+    monitoredMs = monitoredMs,
 )
 
 fun AppDrainDailyEntity.toDomain(): AppUsageDrain = AppUsageDrain(
@@ -153,4 +157,16 @@ fun AppDrainDailyEntity.toDomain(): AppUsageDrain = AppUsageDrain(
     foregroundMs = foregroundMs,
     measuredMah = measuredMah,
     isSystemOrBackground = isSystemOrBackground,
+    measuredForegroundMs = measuredForegroundMs,
+    launchCount = launchCount,
+    lastUsedMs = lastUsedMs,
+    attributionVersion = attributionVersion,
+    bucketKind = resolveBucketKind(packageName, isSystemOrBackground),
 )
+
+private fun resolveBucketKind(packageName: String, isSystemOrBackground: Boolean): UsageBucketKind = when (packageName) {
+    "com.cellsense.screen_off_standby" -> UsageBucketKind.SCREEN_OFF_STANDBY
+    "com.cellsense.system_launcher" -> UsageBucketKind.SYSTEM_LAUNCHER
+    "com.cellsense.system_background" -> UsageBucketKind.LEGACY_SYSTEM_BACKGROUND
+    else -> if (isSystemOrBackground) UsageBucketKind.SYSTEM_LAUNCHER else UsageBucketKind.USER_APP
+}

@@ -110,6 +110,13 @@ object TelemetryFormatters {
         return formatDurationMinutes(totalMinutes)
     }
 
+    /** Formats sub-minute positive activity as "<1 m" instead of rounding down to "0 m". */
+    fun formatUsageDurationMillis(durationMs: Long): String {
+        val safe = durationMs.coerceAtLeast(0L)
+        if (safe in 1L..59_999L) return "<1 m"
+        return formatDurationMillis(safe)
+    }
+
     /** Compact axis/badge duration (e.g. "6h", "4h 9m") without extra spaces. */
     fun formatDurationCompact(durationMs: Long): String {
         val mins = (durationMs.coerceAtLeast(0L) / 60_000.0).roundToLong().coerceAtLeast(0L)

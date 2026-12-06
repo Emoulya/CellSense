@@ -131,13 +131,14 @@ class ObserveUsageDashboardUseCase @Inject constructor(
         ) { daily, apps ->
             val sortedApps = when (sortMode) {
                 UsageSortMode.BY_BATTERY -> apps.sortedWith(
-                    compareByDescending<AppUsageDrain> { it.measuredMah > 0.0 }
-                        .thenByDescending { it.measuredMah }
+                    compareByDescending<AppUsageDrain> { !it.isOutlier }
+                        .thenByDescending { it.estimatedMah > 0.0 || it.measuredMah > 0.0 }
+                        .thenByDescending { if (it.isOutlier) -1.0 else maxOf(it.estimatedMah, it.measuredMah) }
                         .thenByDescending { it.foregroundMs },
                 )
                 UsageSortMode.BY_TIME -> apps.sortedWith(
                     compareByDescending<AppUsageDrain> { it.foregroundMs }
-                        .thenByDescending { it.measuredMah },
+                        .thenByDescending { if (it.isOutlier) -1.0 else maxOf(it.estimatedMah, it.measuredMah) },
                 )
             }
             UsageDashboardFeed(

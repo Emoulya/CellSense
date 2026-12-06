@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cellsense.core.designsystem.components.DailyBarEntry
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
+import com.cellsense.core.model.UsageBucketKind
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.collections.immutable.persistentListOf
@@ -43,12 +44,13 @@ class UsageScreenshotTest {
         selectedDayLabel = "Today",
         hasUsagePermission = hasPermission,
         apps = persistentListOf(
-            UsageAppRowUi("com.google.android.youtube", "YouTube", 112 * 60_000L, 420, 1f, false, 36),
-            UsageAppRowUi("com.instagram.android", "Instagram", 78 * 60_000L, 301, 0.72f, false, 25),
-            UsageAppRowUi("com.android.chrome", "Chrome", 41 * 60_000L, 118, 0.28f, false, 13),
-            UsageAppRowUi("com.cellsense.system", "System & Background", 18 * 60_000L, 96, 0.23f, true, 6),
+            UsageAppRowUi("com.google.android.youtube", "YouTube", 112 * 60_000L, 420, 1f, false, 36, estimatedMah = 420, bucketKind = UsageBucketKind.USER_APP),
+            UsageAppRowUi("com.instagram.android", "Instagram", 78 * 60_000L, 190, 0.72f, false, 25, estimatedMah = 301, isEstimated = true, bucketKind = UsageBucketKind.USER_APP),
+            UsageAppRowUi("com.android.chrome", "Chrome", 41 * 60_000L, 118, 0.28f, false, 13, estimatedMah = 118, bucketKind = UsageBucketKind.USER_APP),
+            UsageAppRowUi("com.cellsense.system_launcher", "System & Launcher", 18 * 60_000L, 42, 0.10f, true, 6, estimatedMah = 42, bucketKind = UsageBucketKind.SYSTEM_LAUNCHER),
+            UsageAppRowUi("com.cellsense.screen_off_standby", "Screen-off & Standby", 0L, 96, 0.23f, true, 0, estimatedMah = 96, bucketKind = UsageBucketKind.SCREEN_OFF_STANDBY),
         ),
-        totalAppsCount = 4,
+        totalAppsCount = 5,
     )
 
     @Test

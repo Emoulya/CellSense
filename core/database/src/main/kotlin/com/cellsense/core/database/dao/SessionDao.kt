@@ -52,6 +52,9 @@ interface SessionDao {
     @Query("SELECT * FROM discharge_sessions WHERE isOngoing = 0 ORDER BY startTimeMs DESC LIMIT 10")
     fun observeRecentCompletedDischargeSessions(): Flow<List<DischargeSessionEntity>>
 
+    @Query("SELECT * FROM discharge_sessions WHERE startTimeMs >= :sinceMs ORDER BY startTimeMs DESC")
+    fun observeDischargeSessionsSince(sinceMs: Long): Flow<List<DischargeSessionEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHealthMeasurement(measurement: HealthMeasurementEntity): Long
 

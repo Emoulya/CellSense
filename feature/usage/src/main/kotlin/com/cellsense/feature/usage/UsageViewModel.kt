@@ -8,6 +8,9 @@ import com.cellsense.core.designsystem.components.DailyBarEntry
 import com.cellsense.core.domain.usecase.ObserveUsageDashboardUseCase
 import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.domain.usecase.UsageDashboardFeed
+import com.cellsense.core.model.DailyScreenUsage
+import com.cellsense.core.model.ScreenOnSource
+import com.cellsense.core.model.UsageBucketKind
 import com.cellsense.core.model.UsageSortMode
 import com.cellsense.core.ui.format.TelemetryFormatters
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -43,6 +46,7 @@ class UsageViewModel @Inject constructor(
     private val selectedDayIndex = MutableStateFlow(6)
     private val periodScope = MutableStateFlow(UsagePeriodScope.SELECTED_DAY)
     private val showAllApps = MutableStateFlow(false)
+    private val currentTodayEpochDay = MutableStateFlow(LocalDate.now().toEpochDay())
     private val hasUsagePermission = MutableStateFlow(observeUsageDashboard.hasUsagePermission())
 
     init {
@@ -57,30 +61,32 @@ class UsageViewModel @Inject constructor(
         sortMode,
         selectedDayIndex,
         periodScope,
-    ) { mode, dayIdx, scope ->
+        currentTodayEpochDay,
+    ) { mode, dayIdx, scope, todayEpochDay ->
         val epochDay = if (scope == UsagePeriodScope.SEVEN_DAYS) {
             null
         } else {
             val clampedIdx = dayIdx.coerceIn(0, 6)
-            LocalDate.now().toEpochDay() - (6 - clampedIdx)
+            todayEpochDay - (6 - clampedIdx)
         }
-        mode to epochDay
+        Triple(mode, epochDay, todayEpochDay)
     }
 
     val uiState: StateFlow<UsageUiState> = combine(
-        queryTriggerFlow.flatMapLatest { (mode, epochDay) ->
+        queryTriggerFlow.flatMapLatest { (mode, epochDay, _) ->
             observeUsageDashboard(sortMode = mode, selectedEpochDay = epochDay)
         },
         sortMode,
         selectedDayIndex,
-        periodScope,
+        combine(periodScope, currentTodayEpochDay, ::Pair),
         combine(observeUserPreferences(), hasUsagePermission, showAllApps, ::Triple),
-    ) { feed, mode, selectedIdx, scope, (prefs, permissionGranted, expandAll) ->
+    ) { feed, mode, selectedIdx, (scope, todayEpochDay), (prefs, permissionGranted, expandAll) ->
         buildUiState(
             feed = feed,
             sortMode = mode,
             selectedIdx = selectedIdx,
             scope = scope,
+            todayEpochDay = todayEpochDay,
             expandAll = expandAll,
             languageTag = prefs.language.tag,
             hasPermission = permissionGranted,
@@ -118,7 +124,11 @@ class UsageViewModel @Inject constructor(
         showAllApps.value = !showAllApps.value
     }
 
-    fun refreshPermission() {
+    fun syncClockAndRefresh() {
+        val nowToday = LocalDate.now().toEpochDay()
+        if (currentTodayEpochDay.value != nowToday) {
+            currentTodayEpochDay.value = nowToday
+        }
         val granted = observeUsageDashboard.hasUsagePermission()
         hasUsagePermission.value = granted
         if (granted) {
@@ -128,17 +138,22 @@ class UsageViewModel @Inject constructor(
         }
     }
 
+    fun refreshPermission() {
+        syncClockAndRefresh()
+    }
+
     private fun buildUiState(
         feed: UsageDashboardFeed,
         sortMode: UsageSortMode,
         selectedIdx: Int,
         scope: UsagePeriodScope,
+        todayEpochDay: Long,
         expandAll: Boolean,
         languageTag: String,
         hasPermission: Boolean,
     ): UsageUiState {
         val locale = Locale.forLanguageTag(languageTag)
-        val today = LocalDate.now()
+        val today = LocalDate.ofEpochDay(todayEpochDay)
         val dateFmt = DateTimeFormatter.ofPattern("EEE, d MMM", locale)
         val dailyEntries = feed.dailyScreenUsage.takeLast(7)
         val maxMs = dailyEntries.maxOfOrNull { it.screenOnMs }?.coerceAtLeast(60_000L) ?: 60_000L
@@ -154,14 +169,15 @@ class UsageViewModel @Inject constructor(
             DailyBarEntry(
                 dayLabel = fullDay,
                 shortLabel = shortLabel,
-                valueText = TelemetryFormatters.formatDurationMillis(entry.screenOnMs),
+                valueText = TelemetryFormatters.formatUsageDurationMillis(entry.screenOnMs),
                 fraction = (entry.screenOnMs.toFloat() / maxMs.toFloat()).coerceIn(0f, 1f),
             )
         }.toImmutableList()
 
         val activeDays = dailyEntries.filter { it.screenOnMs > 0L }
+        val sevenDayTotalScreenOnMs = dailyEntries.sumOf { it.screenOnMs }
         val avgScreenOnMs = if (activeDays.isNotEmpty()) {
-            activeDays.sumOf { it.screenOnMs } / activeDays.size
+            sevenDayTotalScreenOnMs / activeDays.size
         } else {
             0L
         }
@@ -170,7 +186,7 @@ class UsageViewModel @Inject constructor(
         val selectedDayLabel = bars.getOrNull(clampedIdx)?.dayLabel.orEmpty()
         val selectedEntry = dailyEntries.getOrNull(clampedIdx)
         val selectedScreenOnMs = if (scope == UsagePeriodScope.SEVEN_DAYS) {
-            dailyEntries.sumOf { it.screenOnMs }
+            sevenDayTotalScreenOnMs
         } else {
             selectedEntry?.screenOnMs ?: 0L
         }
@@ -181,18 +197,28 @@ class UsageViewModel @Inject constructor(
         }
         val activeAppsCount = feed.apps.count { !it.isSystemOrBackground && it.foregroundMs > 0L }
 
-        val maxMah = feed.apps.maxOfOrNull { it.measuredMah }?.takeIf { it > 0.0 } ?: 1.0
+        val nonStandbyMaxMah = feed.apps
+            .filter { !it.isOutlier && it.bucketKind != UsageBucketKind.SCREEN_OFF_STANDBY }
+            .maxOfOrNull { maxOf(it.estimatedMah, it.measuredMah) }
+            ?.takeIf { it > 0.0 }
+        val overallMaxMah = feed.apps
+            .filter { !it.isOutlier }
+            .maxOfOrNull { maxOf(it.estimatedMah, it.measuredMah) }
+            ?.takeIf { it > 0.0 }
+            ?: 1.0
+        val maxMah = nonStandbyMaxMah ?: overallMaxMah
+
         val maxAppMs = feed.apps.maxOfOrNull { it.foregroundMs.toDouble() }?.takeIf { it > 0.0 } ?: 1.0
-        val totalUserScreenMs = feed.apps
-            .sumOf { it.foregroundMs }
+        val shareDenominatorMs = selectedScreenOnMs
             .takeIf { it > 0L }
-            ?: selectedScreenOnMs.takeIf { it > 0L }
+            ?: feed.apps.sumOf { it.foregroundMs }.takeIf { it > 0L }
             ?: 1L
 
         val allAppRows = feed.apps.map { app ->
+            val displayMah = if (app.isOutlier) 0.0 else maxOf(app.estimatedMah, app.measuredMah)
             val fraction = when (sortMode) {
-                UsageSortMode.BY_BATTERY -> if (app.measuredMah > 0.0) {
-                    (app.measuredMah / maxMah).toFloat().coerceIn(0.03f, 1f)
+                UsageSortMode.BY_BATTERY -> if (displayMah > 0.0) {
+                    (displayMah / maxMah).toFloat().coerceIn(0.03f, 1f)
                 } else {
                     0f
                 }
@@ -202,7 +228,7 @@ class UsageViewModel @Inject constructor(
                     0f
                 }
             }
-            val sharePct = ((app.foregroundMs.toDouble() / totalUserScreenMs.toDouble()) * 100.0)
+            val sharePct = ((app.foregroundMs.toDouble() / shareDenominatorMs.toDouble()) * 100.0)
                 .roundToInt()
                 .coerceIn(0, 100)
             UsageAppRowUi(
@@ -210,6 +236,10 @@ class UsageViewModel @Inject constructor(
                 appLabel = app.appLabel,
                 foregroundMs = app.foregroundMs,
                 measuredMah = app.measuredMah.roundToInt(),
+                estimatedMah = displayMah.roundToInt(),
+                isEstimated = app.isEstimated,
+                isOutlier = app.isOutlier,
+                bucketKind = app.bucketKind,
                 progressFraction = fraction,
                 isSystemOrBackground = app.isSystemOrBackground,
                 screenSharePercent = sharePct,
@@ -228,8 +258,14 @@ class UsageViewModel @Inject constructor(
             persistentListOf()
         }
 
+        val coveragePct = computeCoveragePercent(
+            entries = if (scope == UsagePeriodScope.SEVEN_DAYS) dailyEntries else listOfNotNull(selectedEntry),
+            todayEpochDay = todayEpochDay,
+        )
+
         return UsageUiState(
             dailyAvgScreenOnMs = avgScreenOnMs,
+            sevenDayTotalScreenOnMs = sevenDayTotalScreenOnMs,
             selectedScreenOnMs = selectedScreenOnMs,
             selectedDrainMah = selectedDrainMah,
             activeAppsCount = activeAppsCount,
@@ -243,10 +279,30 @@ class UsageViewModel @Inject constructor(
             totalAppsCount = allAppRows.size,
             hasUsagePermission = hasPermission,
             showAllApps = expandAll,
+            dataCoveragePercent = coveragePct,
         )
+    }
+
+    private fun computeCoveragePercent(
+        entries: List<DailyScreenUsage>,
+        todayEpochDay: Long,
+    ): Int? {
+        val eligible = entries.filter { entry ->
+            entry.screenOnSource == ScreenOnSource.SYSTEM_EVENTS &&
+                entry.screenOnMs >= MIN_COVERAGE_SCREEN_MS &&
+                (entry.monitoredMs > 0L || entry.epochDay == todayEpochDay)
+        }
+        if (eligible.isEmpty()) return null
+        val monitored = eligible.sumOf { it.monitoredMs.coerceAtLeast(0L) }
+        val expected = eligible.sumOf { maxOf(it.screenOnMs + it.screenOffMs, it.monitoredMs) }
+        if (expected <= 0L) return null
+        val pct = ((monitored.toDouble() / expected.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+        return pct.takeIf { it < LOW_COVERAGE_THRESHOLD_PCT }
     }
 
     companion object {
         const val COLLAPSED_APP_LIMIT = 5
+        private const val MIN_COVERAGE_SCREEN_MS = 15 * 60_000L
+        private const val LOW_COVERAGE_THRESHOLD_PCT = 90
     }
 }

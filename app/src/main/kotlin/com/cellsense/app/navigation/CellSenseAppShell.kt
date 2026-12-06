@@ -147,6 +147,12 @@ fun CellSenseAppShell(
                             pagerState.settledPage == TopLevelTab.HOME.ordinal
                     }
                 }
+                val isUsageVisible by remember {
+                    derivedStateOf {
+                        backStack.lastOrNull() == HomeRoute &&
+                            pagerState.settledPage == TopLevelTab.USAGE.ordinal
+                    }
+                }
 
                 BackHandler(enabled = canReturnToHome) {
                     animateToTab(TopLevelTab.HOME)
@@ -187,7 +193,7 @@ fun CellSenseAppShell(
                                 )
                             },
                             historyContent = { FeatureHistoryRoute() },
-                            usageContent = { FeatureUsageRoute() },
+                            usageContent = { FeatureUsageRoute(isVisible = isUsageVisible) },
                             settingsContent = { FeatureSettingsRoute() },
                         )
                     }

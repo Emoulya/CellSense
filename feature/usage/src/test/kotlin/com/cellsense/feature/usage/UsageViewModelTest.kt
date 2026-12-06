@@ -6,8 +6,11 @@ import com.cellsense.core.domain.usecase.ObserveUsageDashboardUseCase
 import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.AppUsageDrain
 import com.cellsense.core.model.DailyScreenUsage
+import com.cellsense.core.model.ScreenOnSource
+import com.cellsense.core.model.UsageBucketKind
 import com.cellsense.core.model.UsageSortMode
 import com.cellsense.core.model.UserPreferences
+import com.cellsense.core.ui.format.TelemetryFormatters
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
@@ -122,6 +125,65 @@ class UsageViewModelTest {
             testScheduler.advanceUntilIdle()
             assertEquals(UsagePeriodScope.SEVEN_DAYS, viewModel.uiState.value.periodScope)
             assertEquals(8, viewModel.uiState.value.apps.size)
+
+            collectJob.cancel()
+            testScheduler.advanceTimeBy(5_001L)
+            testScheduler.runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `share denominator uses canonical screenOnMs, reports low coverage, and formats sub-minute as lt 1m`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val today = LocalDate.now().toEpochDay()
+            // Total screenOn = 100m, screenOff = 100m, monitored = 100m (50% < 90% threshold!)
+            val daily = listOf(
+                DailyScreenUsage(
+                    epochDay = today,
+                    screenOnMs = 100 * 60_000L,
+                    screenOffMs = 100 * 60_000L,
+                    totalDrainMah = 400.0,
+                    screenOnSource = ScreenOnSource.SYSTEM_EVENTS,
+                    monitoredMs = 100 * 60_000L,
+                ),
+            )
+            val apps = listOf(
+                AppUsageDrain(today, "com.chrome", "Chrome", 50 * 60_000L, 200.0, false, estimatedMah = 200.0),
+                AppUsageDrain(today, "com.tiny", "Tiny", 20_000L, 2.0, false, estimatedMah = 2.0),
+                AppUsageDrain(today, "com.cellsense.screen_off_standby", "Screen-off & Standby", 0L, 198.0, true, bucketKind = UsageBucketKind.SCREEN_OFF_STANDBY),
+            )
+
+            val usageRepo = mockk<UsageRepository> {
+                every { observeDailyScreenUsage(7) } returns flowOf(daily)
+                every { observeAppUsageBreakdown(7) } returns flowOf(apps)
+                every { observeAppUsageBreakdownForDay(today) } returns flowOf(apps)
+                every { hasUsageAccessPermission() } returns true
+                coEvery { refreshSystemUsageSnapshot(any()) } just runs
+            }
+            val settingsRepo = mockk<SettingsRepository> {
+                every { userPreferences } returns flowOf(UserPreferences())
+            }
+
+            val viewModel = UsageViewModel(
+                observeUsageDashboard = ObserveUsageDashboardUseCase(usageRepo),
+                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                defaultDispatcher = testDispatcher,
+                ioDispatcher = testDispatcher,
+            )
+
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            testScheduler.advanceUntilIdle()
+            val state = viewModel.uiState.value
+
+            assertEquals(50, state.dataCoveragePercent)
+            val chrome = state.apps.first { it.packageName == "com.chrome" }
+            // Share must use canonical screenOnMs (50 / 100 = 50%), NOT sum(apps) (50 / 50.3 = 99%)
+            assertEquals(50, chrome.screenSharePercent)
+            assertEquals("<1 m", TelemetryFormatters.formatUsageDurationMillis(20_000L))
 
             collectJob.cancel()
             testScheduler.advanceTimeBy(5_001L)

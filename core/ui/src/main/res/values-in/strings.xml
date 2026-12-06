@@ -195,6 +195,7 @@
     <string name="usage_title">Penggunaan</string>
     <string name="usage_daily_avg">Rata-rata 7 hari · %1$s</string>
     <string name="usage_daily_avg_inline">Rata-rata 7 hari · %1$s</string>
+    <string name="usage_7d_total_inline">Rata-rata harian · Total 7h %1$s</string>
     <string name="usage_screen_on_time">Waktu layar</string>
     <string name="usage_today">Hari ini</string>
     <string name="usage_scope_daily">Harian</string>
@@ -202,12 +203,14 @@
     <string name="usage_day_summary">Ringkasan hari</string>
     <string name="usage_period_summary">Ringkasan periode</string>
     <string name="usage_summary_screen_on">Layar aktif</string>
-    <string name="usage_summary_battery_used">Daya terpakai</string>
+    <string name="usage_summary_battery_used">Di baterai</string>
     <string name="usage_summary_apps">Aplikasi aktif</string>
     <string name="usage_app_breakdown">Rincian aplikasi</string>
     <string name="usage_scope_selected_day">%1$s</string>
     <string name="usage_scope_7_days">7 hari terakhir</string>
     <string name="usage_app_share_meta">%1$s · %2$d%% layar</string>
+    <string name="usage_app_share_est_meta">%1$s · %2$d%% layar · Est.</string>
+    <string name="usage_app_measured_sub">%1$s · %2$d%% · Terukur %3$s</string>
     <string name="usage_sort_battery">Konsumsi</string>
     <string name="usage_sort_time">Durasi</string>
     <string name="usage_show_all_apps">Tampilkan semua aplikasi</string>
@@ -217,6 +220,13 @@
     <string name="usage_permission_body">Mencocokkan pemakaian layar aplikasi dengan arus baterai secara lokal</string>
     <string name="usage_grant_access">Berikan akses</string>
     <string name="usage_system_background">Sistem &amp; Latar Belakang</string>
+    <string name="usage_system_launcher">Sistem &amp; Launcher</string>
+    <string name="usage_screen_off_standby">Layar Mati &amp; Siaga</string>
+    <string name="usage_standby_meta">Konsumsi siaga &amp; latar</string>
+    <string name="usage_est_badge">Est.</string>
+    <string name="usage_est_prefix">≈ %1$s</string>
+    <string name="usage_outlier_badge">Anomali</string>
+    <string name="usage_coverage_warning">Cakupan data %1$d%% — izinkan latar belakang tanpa batas</string>
     <string name="usage_no_apps">Konsumsi aplikasi foreground terkumpul saat Anda menggunakan perangkat</string>
 
     <!-- Pengaturan -->

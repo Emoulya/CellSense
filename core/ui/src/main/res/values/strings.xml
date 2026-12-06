@@ -195,6 +195,7 @@
     <string name="usage_title">Usage</string>
     <string name="usage_daily_avg">7-day daily avg · %1$s</string>
     <string name="usage_daily_avg_inline">7-day avg · %1$s</string>
+    <string name="usage_7d_total_inline">Daily avg · 7-day total %1$s</string>
     <string name="usage_screen_on_time">Screen time</string>
     <string name="usage_today">Today</string>
     <string name="usage_scope_daily">Daily</string>
@@ -202,12 +203,14 @@
     <string name="usage_day_summary">Day summary</string>
     <string name="usage_period_summary">Period summary</string>
     <string name="usage_summary_screen_on">Screen on</string>
-    <string name="usage_summary_battery_used">Battery used</string>
+    <string name="usage_summary_battery_used">On battery</string>
     <string name="usage_summary_apps">Active apps</string>
     <string name="usage_app_breakdown">App breakdown</string>
     <string name="usage_scope_selected_day">%1$s</string>
     <string name="usage_scope_7_days">Last 7 days</string>
     <string name="usage_app_share_meta">%1$s · %2$d%% of screen</string>
+    <string name="usage_app_share_est_meta">%1$s · %2$d%% of screen · Est.</string>
+    <string name="usage_app_measured_sub">%1$s · %2$d%% · %3$s measured</string>
     <string name="usage_sort_battery">By drain</string>
     <string name="usage_sort_time">By time</string>
     <string name="usage_show_all_apps">Show all apps</string>
@@ -217,6 +220,13 @@
     <string name="usage_permission_body">Correlates foreground app windows with fuel-gauge drain locally</string>
     <string name="usage_grant_access">Grant access</string>
     <string name="usage_system_background">System &amp; Background</string>
+    <string name="usage_system_launcher">System &amp; Launcher</string>
+    <string name="usage_screen_off_standby">Screen-off &amp; Standby</string>
+    <string name="usage_standby_meta">Idle &amp; background drain</string>
+    <string name="usage_est_badge">Est.</string>
+    <string name="usage_est_prefix">≈ %1$s</string>
+    <string name="usage_outlier_badge">Anomaly</string>
+    <string name="usage_coverage_warning">Telemetry coverage %1$d%% — allow unrestricted background battery</string>
     <string name="usage_no_apps">Foreground app drain accumulates as you use your device</string>
 
     <!-- Settings -->

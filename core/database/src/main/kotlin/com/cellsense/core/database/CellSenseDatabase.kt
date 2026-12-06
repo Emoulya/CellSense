@@ -2,6 +2,8 @@ package com.cellsense.core.database
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.cellsense.core.database.dao.SessionDao
 import com.cellsense.core.database.dao.TelemetryDao
 import com.cellsense.core.database.dao.UsageDao
@@ -21,11 +23,24 @@ import com.cellsense.core.database.entity.TelemetrySampleEntity
         DailyScreenUsageEntity::class,
         AppDrainDailyEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class CellSenseDatabase : RoomDatabase() {
     abstract fun telemetryDao(): TelemetryDao
     abstract fun sessionDao(): SessionDao
     abstract fun usageDao(): UsageDao
+
+    companion object {
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_drain_daily ADD COLUMN measuredForegroundMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_drain_daily ADD COLUMN launchCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_drain_daily ADD COLUMN lastUsedMs INTEGER")
+                db.execSQL("ALTER TABLE app_drain_daily ADD COLUMN attributionVersion INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE daily_screen_usage ADD COLUMN screenOnSource INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE daily_screen_usage ADD COLUMN monitoredMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
 }
