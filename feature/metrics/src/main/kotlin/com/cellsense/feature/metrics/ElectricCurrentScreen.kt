@@ -1,11 +1,13 @@
 package com.cellsense.feature.metrics
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,13 +19,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +92,12 @@ fun ElectricCurrentScreen(
     val spacing = CellSenseTheme.spacing
     val isChargeMode = state.mode == CurrentDirectionMode.CHARGING
     val accent = if (isChargeMode) colors.charge else colors.discharge
+    var scrubIndex by remember(state.selectedRange, state.mode) { mutableStateOf<Int?>(null) }
+    val activeScrub = scrubIndex?.takeIf { it in state.points.indices }
+    val displayCurrentMa = activeScrub?.let {
+        val mag = state.points[it].yValue.roundToInt()
+        if (isChargeMode) mag else -mag
+    } ?: state.currentMa
 
     Column(
         modifier = modifier
@@ -104,9 +114,35 @@ fun ElectricCurrentScreen(
             title = stringResource(UiR.string.current_title),
             onBackClick = onBackClick,
             backContentDescription = stringResource(UiR.string.cd_back_home),
+            trailingAction = {
+                Surface(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                    shape = CellSenseTheme.shapes.chip,
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.outline),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = stringResource(UiR.string.cd_open_settings),
+                            tint = colors.onSurfaceMuted,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = stringResource(UiR.string.current_calibrate),
+                            style = CellSenseTheme.typography.labelStrong,
+                            color = colors.onSurface,
+                        )
+                    }
+                }
+            },
         )
 
-        // Charging / Discharging Mode Selector
         val modeLabels = mapOf(
             CurrentDirectionMode.CHARGING to stringResource(UiR.string.current_mode_charging),
             CurrentDirectionMode.DISCHARGING to stringResource(UiR.string.current_mode_discharging),
@@ -114,56 +150,24 @@ fun ElectricCurrentScreen(
         ExpressiveSegmentedPillRow(
             options = CurrentDirectionMode.entries,
             selectedOption = state.mode,
-            onOptionSelected = onSelectMode,
+            onOptionSelected = {
+                scrubIndex = null
+                onSelectMode(it)
+            },
             labelProvider = { modeLabels[it] ?: "" },
         )
 
-        // Hero Current Metric & Quick Settings Icon
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = TelemetryFormatters.formatCurrentMa(state.currentMa, signed = true, includeUnit = false),
-                        style = CellSenseTheme.typography.readoutNumeral,
-                        color = accent,
-                    )
-                    Text(
-                        text = "mA",
-                        style = CellSenseTheme.typography.unit,
-                        color = colors.onSurface,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                }
-                Text(
-                    text = "${TelemetryFormatters.formatPowerWatts(state.powerWatts)} • ${TelemetryFormatters.formatVoltageMv(state.voltageMv)}",
-                    style = CellSenseTheme.typography.body,
-                    color = colors.onSurfaceMuted,
-                )
-            }
+        MetricHeroHeader(
+            valueText = TelemetryFormatters.formatCurrentMa(displayCurrentMa, signed = true, includeUnit = false),
+            unitText = "mA",
+            valueColor = accent,
+            secondaryText = "${TelemetryFormatters.formatPowerWatts(state.powerWatts)} · ${TelemetryFormatters.formatVoltageMv(state.voltageMv)}",
+            isScrubbing = activeScrub != null,
+            onResetScrub = { scrubIndex = null },
+        )
 
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.size(spacing.touchTarget),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = stringResource(UiR.string.cd_open_settings),
-                    tint = colors.onSurface,
-                )
-            }
-        }
-
-        // Line Chart & Legend
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 16.dp,
         ) {
             val yLabels = remember(state.yMaxMa) {
@@ -186,11 +190,13 @@ fun ElectricCurrentScreen(
                 yAxisPosition = ChartAxisPosition.LEFT,
                 areaFillStyle = ChartAreaFillStyle.VERTICAL_GRADIENT,
                 endpointBadgeText = TelemetryFormatters.formatCurrentMa(
-                    abs(state.currentMa),
+                    abs(displayCurrentMa),
                     signed = false,
                     includeUnit = true,
                 ),
                 chartHeight = 196.dp,
+                selectedIndex = activeScrub,
+                onPointScrubbed = { scrubIndex = it },
                 accessibilityLabel = stringResource(UiR.string.current_legend),
             )
 
@@ -202,7 +208,7 @@ fun ElectricCurrentScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
+                        .size(8.dp)
                         .clip(CircleShape)
                         .background(accent),
                 )
@@ -214,21 +220,14 @@ fun ElectricCurrentScreen(
             }
         }
 
-        // Time Range Selector
-        val rangeLabels = mapOf(
-            TimeRange.ONE_MIN to stringResource(UiR.string.range_1m),
-            TimeRange.TEN_MIN to stringResource(UiR.string.range_10m),
-            TimeRange.ONE_HOUR to stringResource(UiR.string.range_1h),
-            TimeRange.SIX_HOURS to stringResource(UiR.string.range_6h),
-        )
-        ExpressiveSegmentedPillRow(
-            options = TimeRange.entries,
-            selectedOption = state.selectedRange,
-            onOptionSelected = onSelectRange,
-            labelProvider = { rangeLabels[it] ?: it.label },
+        MetricTimeRangeSelector(
+            selectedRange = state.selectedRange,
+            onSelectRange = {
+                scrubIndex = null
+                onSelectRange(it)
+            },
         )
 
-        // Summary Statistics
         LabStatSummaryCard(
             columns = listOf(
                 LabStatColumn(
@@ -248,7 +247,7 @@ fun ElectricCurrentScreen(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun ElectricCurrentScreenPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {

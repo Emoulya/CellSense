@@ -3,12 +3,10 @@ package com.cellsense.feature.metrics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,11 +15,11 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.DeviceThermostat
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -29,17 +27,16 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cellsense.core.designsystem.components.ChartPoint
-import com.cellsense.core.designsystem.components.ExpressiveSegmentedPillRow
 import com.cellsense.core.designsystem.components.LabBannerCard
 import com.cellsense.core.designsystem.components.LabDetailTopBar
-import com.cellsense.core.designsystem.components.LabEducationalCard
+import com.cellsense.core.designsystem.components.LabExpandableNoteCard
 import com.cellsense.core.designsystem.components.LabKeyValueRow
 import com.cellsense.core.designsystem.components.LabOutlineDivider
 import com.cellsense.core.designsystem.components.LabStatColumn
 import com.cellsense.core.designsystem.components.LabStatSummaryCard
 import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.components.SteppedAreaChart
-import com.cellsense.core.designsystem.components.ThermalGradientScaleBar
+import com.cellsense.core.designsystem.components.ThermalZoneScaleBar
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 import com.cellsense.core.model.TemperatureUnit
@@ -73,6 +70,9 @@ fun TemperatureScreen(
 ) {
     val colors = CellSenseTheme.colors
     val spacing = CellSenseTheme.spacing
+    var scrubIndex by remember(state.selectedRange) { mutableStateOf<Int?>(null) }
+    val activeScrub = scrubIndex?.takeIf { it in state.points.indices }
+    val displayCelsius = activeScrub?.let { state.points[it].yValue } ?: state.tempCelsius
 
     val secondaryUnit = if (state.preferredUnit == TemperatureUnit.CELSIUS) {
         TemperatureUnit.FAHRENHEIT
@@ -82,17 +82,17 @@ fun TemperatureScreen(
     val primaryUnitLabel = if (state.preferredUnit == TemperatureUnit.CELSIUS) "°C" else "°F"
 
     val (safetyText, safetyColor, safetyIcon) = when {
-        state.condition == ThermalCondition.OVERHEAT || state.tempCelsius >= 43f -> Triple(
+        state.condition == ThermalCondition.OVERHEAT || displayCelsius >= 43f -> Triple(
             stringResource(UiR.string.temp_safe_overheat),
             colors.negative,
             Icons.Filled.Warning,
         )
-        state.tempCelsius > 36f -> Triple(
+        displayCelsius > 36f -> Triple(
             stringResource(UiR.string.temp_safe_warm),
             colors.charge,
             Icons.Filled.Warning,
         )
-        state.condition == ThermalCondition.COLD || state.tempCelsius < 15f -> Triple(
+        state.condition == ThermalCondition.COLD || displayCelsius < 15f -> Triple(
             stringResource(UiR.string.temp_safe_cool),
             colors.discharge,
             Icons.Outlined.AcUnit,
@@ -121,98 +121,78 @@ fun TemperatureScreen(
             backContentDescription = stringResource(UiR.string.cd_back_home),
         )
 
-        // Hero Temperature
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeviceThermostat,
-                    contentDescription = null,
-                    tint = safetyColor,
-                    modifier = Modifier.size(20.dp),
-                )
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = TelemetryFormatters.formatTemperature(
-                            celsius = state.tempCelsius,
-                            unit = state.preferredUnit,
-                            includeUnit = false,
-                        ),
-                        style = CellSenseTheme.typography.readoutNumeral,
-                        color = safetyColor,
-                    )
-                    Text(
-                        text = primaryUnitLabel,
-                        style = CellSenseTheme.typography.unit,
-                        color = colors.onSurface,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                }
-            }
-            Text(
-                text = TelemetryFormatters.formatTemperature(
-                    celsius = state.tempCelsius,
-                    unit = secondaryUnit,
-                    includeUnit = true,
-                ),
-                style = CellSenseTheme.typography.body,
-                color = colors.onSurfaceMuted,
-                modifier = Modifier.padding(start = 26.dp),
-            )
-        }
+        MetricHeroHeader(
+            valueText = TelemetryFormatters.formatTemperature(
+                celsius = displayCelsius,
+                unit = state.preferredUnit,
+                includeUnit = false,
+            ),
+            unitText = primaryUnitLabel,
+            valueColor = safetyColor,
+            secondaryText = TelemetryFormatters.formatTemperature(
+                celsius = displayCelsius,
+                unit = secondaryUnit,
+                includeUnit = true,
+            ),
+            isScrubbing = activeScrub != null,
+            onResetScrub = { scrubIndex = null },
+            leadingIcon = Icons.Outlined.DeviceThermostat,
+            leadingIconTint = safetyColor,
+        )
 
-        // Safety Status Banner
         LabBannerCard(
             text = safetyText,
             icon = safetyIcon,
             accentColor = safetyColor,
         )
 
-        // Temperature Scale Bar (0°–50°C or 32°–122°F)
-        ThermalGradientScaleBar(
-            tempCelsius = state.tempCelsius,
-            minLabel = TelemetryFormatters.formatTemperatureCompact(0f, state.preferredUnit),
-            maxLabel = TelemetryFormatters.formatTemperatureCompact(50f, state.preferredUnit),
-            accessibilityLabel = TelemetryFormatters.formatTemperature(state.tempCelsius, state.preferredUnit),
+        // Calibrated 4-zone segmented meter (Cold | Safe 15–35°C | Warm | Overheat)
+        val tickLabels = remember(state.preferredUnit) {
+            persistentListOf(
+                TelemetryFormatters.formatTemperatureCompact(0f, state.preferredUnit),
+                TelemetryFormatters.formatTemperatureCompact(15f, state.preferredUnit),
+                TelemetryFormatters.formatTemperatureCompact(35f, state.preferredUnit),
+                TelemetryFormatters.formatTemperatureCompact(50f, state.preferredUnit),
+            )
+        }
+        ThermalZoneScaleBar(
+            tempCelsius = displayCelsius,
+            tickLabels = tickLabels,
+            accessibilityLabel = TelemetryFormatters.formatTemperature(displayCelsius, state.preferredUnit),
         )
 
-        // Stepped Area Chart
+        // Interactive Stepped Area Chart with full Y/X axes
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 16.dp,
         ) {
+            val midC = (state.yMinC + state.yMaxC) / 2f
+            val xLabels = remember(state.selectedRange) {
+                MetricChartBuilder.xAxisLabels(state.selectedRange)
+            }
             SteppedAreaChart(
                 points = state.points,
                 yMin = state.yMinC,
                 yMax = state.yMaxC,
                 yMaxLabel = TelemetryFormatters.formatTemperatureCompact(state.yMaxC, state.preferredUnit),
+                yMidLabel = TelemetryFormatters.formatTemperatureCompact(midC, state.preferredUnit),
                 yMinLabel = TelemetryFormatters.formatTemperatureCompact(state.yMinC, state.preferredUnit),
+                xLabels = xLabels,
                 lineColor = safetyColor,
+                selectedIndex = activeScrub,
+                onPointScrubbed = { scrubIndex = it },
                 accessibilityLabel = stringResource(UiR.string.temperature_title),
             )
         }
 
-        // Time Range Selector
-        val rangeLabels = mapOf(
-            TimeRange.ONE_MIN to stringResource(UiR.string.range_1m),
-            TimeRange.TEN_MIN to stringResource(UiR.string.range_10m),
-            TimeRange.ONE_HOUR to stringResource(UiR.string.range_1h),
-            TimeRange.SIX_HOURS to stringResource(UiR.string.range_6h),
-        )
-        ExpressiveSegmentedPillRow(
-            options = TimeRange.entries,
-            selectedOption = state.selectedRange,
-            onOptionSelected = onSelectRange,
-            labelProvider = { rangeLabels[it] ?: it.label },
+        MetricTimeRangeSelector(
+            selectedRange = state.selectedRange,
+            onSelectRange = {
+                scrubIndex = null
+                onSelectRange(it)
+            },
         )
 
-        // Summary Statistics
         LabStatSummaryCard(
             columns = listOf(
                 LabStatColumn(
@@ -230,7 +210,6 @@ fun TemperatureScreen(
             ),
         )
 
-        // 3-Row Thermal Details Card
         val conditionText = when (state.condition) {
             ThermalCondition.GOOD -> stringResource(UiR.string.temp_condition_good)
             ThermalCondition.COLD -> stringResource(UiR.string.temp_condition_cold)
@@ -248,7 +227,6 @@ fun TemperatureScreen(
 
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 0.dp,
         ) {
             LabKeyValueRow(
@@ -267,14 +245,14 @@ fun TemperatureScreen(
             )
         }
 
-        // Educational Card
-        LabEducationalCard(
+        LabExpandableNoteCard(
+            title = stringResource(UiR.string.temp_edu_title),
             body = stringResource(UiR.string.temp_edu_body),
         )
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun TemperatureScreenPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {

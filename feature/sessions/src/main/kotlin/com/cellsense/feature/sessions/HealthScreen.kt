@@ -2,9 +2,11 @@ package com.cellsense.feature.sessions
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,14 +17,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -32,7 +38,7 @@ import com.cellsense.core.designsystem.components.ChartAreaFillStyle
 import com.cellsense.core.designsystem.components.ChartAxisPosition
 import com.cellsense.core.designsystem.components.LabBannerCard
 import com.cellsense.core.designsystem.components.LabDetailTopBar
-import com.cellsense.core.designsystem.components.LabEducationalCard
+import com.cellsense.core.designsystem.components.LabExpandableNoteCard
 import com.cellsense.core.designsystem.components.LabKeyValueRow
 import com.cellsense.core.designsystem.components.LabLineChart
 import com.cellsense.core.designsystem.components.LabOutlineDivider
@@ -43,7 +49,6 @@ import com.cellsense.core.model.BatteryHealthTier
 import com.cellsense.core.model.ThermalCondition
 import com.cellsense.core.ui.accessibility.sectionHeading
 import com.cellsense.core.ui.format.TelemetryFormatters
-import kotlinx.collections.immutable.persistentListOf
 import com.cellsense.core.ui.R as UiR
 
 @Composable
@@ -67,11 +72,14 @@ fun HealthScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = CellSenseTheme.colors
+    val spacing = CellSenseTheme.spacing
     val scrollState = rememberScrollState()
+    var scrubTrendIdx by remember(state.trendPoints) { mutableStateOf<Int?>(null) }
 
     val heroAccent = when (state.tier) {
         BatteryHealthTier.POOR -> colors.negative
-        else -> colors.charge
+        BatteryHealthTier.FAIR -> colors.charge
+        BatteryHealthTier.GOOD, BatteryHealthTier.CALIBRATING -> colors.positive
     }
 
     val tierLabel = when (state.tier) {
@@ -98,9 +106,9 @@ fun HealthScreen(
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = spacing.detailMargin)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.detailSectionGap),
     ) {
         LabDetailTopBar(
             title = stringResource(UiR.string.health_title),
@@ -115,10 +123,10 @@ fun HealthScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Favorite,
+                    imageVector = Icons.Outlined.MonitorHeart,
                     contentDescription = null,
                     tint = heroAccent,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
                 Row(
                     verticalAlignment = Alignment.Bottom,
@@ -131,8 +139,8 @@ fun HealthScreen(
                     )
                     Text(
                         text = "%",
-                        style = CellSenseTheme.typography.unit,
-                        color = colors.onSurface,
+                        style = CellSenseTheme.typography.unitStrong,
+                        color = colors.onSurfaceMuted,
                         modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
@@ -141,7 +149,7 @@ fun HealthScreen(
                 text = tierLabel,
                 style = CellSenseTheme.typography.body,
                 color = colors.onSurfaceMuted,
-                modifier = Modifier.padding(start = 28.dp),
+                modifier = Modifier.padding(start = 26.dp),
             )
         }
 
@@ -152,18 +160,60 @@ fun HealthScreen(
             } else {
                 stringResource(UiR.string.health_banner_initial)
             },
-            icon = Icons.Filled.VerifiedUser,
-            accentColor = colors.charge,
+            icon = Icons.Outlined.VerifiedUser,
+            accentColor = heroAccent,
             isMultiline = true,
         )
 
-        // 6-Row Capacity & Cycle Detail Card + Note
+        // Visual Capacity Ratio + 6-Row Detail Card
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LabSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
-                showBorder = false,
                 contentPadding = 0.dp,
             ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.health_capacity_bar_label),
+                            style = CellSenseTheme.typography.label,
+                            color = colors.onSurfaceMuted,
+                        )
+                        Text(
+                            text = stringResource(
+                                UiR.string.health_capacity_ratio,
+                                TelemetryFormatters.formatCapacityMah(state.estimatedCapacityMah, includeUnit = false),
+                                TelemetryFormatters.formatCapacityMah(state.designCapacityMah, includeUnit = true),
+                            ),
+                            style = CellSenseTheme.typography.labelStrong,
+                            color = colors.onSurface,
+                        )
+                    }
+                    val capFraction = (state.estimatedCapacityMah.toFloat() / state.designCapacityMah.coerceAtLeast(1).toFloat())
+                        .coerceIn(0.05f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CellSenseTheme.shapes.pill)
+                            .background(colors.outline),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(capFraction)
+                                .fillMaxHeight()
+                                .clip(CellSenseTheme.shapes.pill)
+                                .background(heroAccent),
+                        )
+                    }
+                }
+                LabOutlineDivider()
                 LabKeyValueRow(
                     label = stringResource(UiR.string.health_estimated_cap),
                     value = TelemetryFormatters.formatCapacityMah(state.estimatedCapacityMah),
@@ -203,10 +253,9 @@ fun HealthScreen(
             )
         }
 
-        // Battery Health Over Time
+        // Degradation Over Time + Calibration Session Progress
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 16.dp,
         ) {
             Text(
@@ -222,6 +271,7 @@ fun HealthScreen(
                 color = colors.onSurfaceMuted,
             )
             if (state.trendPoints.size >= 2) {
+                val activeTrendScrub = scrubTrendIdx?.takeIf { it in state.trendPoints.indices }
                 Spacer(modifier = Modifier.height(12.dp))
                 LabLineChart(
                     points = state.trendPoints,
@@ -229,25 +279,56 @@ fun HealthScreen(
                     yMax = state.trendYMax,
                     yLabels = state.trendYLabels,
                     xLabels = state.trendXLabels,
-                    lineColor = colors.charge,
+                    lineColor = heroAccent,
                     yAxisPosition = ChartAxisPosition.LEFT,
                     areaFillStyle = ChartAreaFillStyle.VERTICAL_GRADIENT,
                     accessibilityLabel = stringResource(UiR.string.health_over_time_title),
-                    chartHeight = 132.dp,
+                    chartHeight = 136.dp,
+                    selectedIndex = activeTrendScrub,
+                    onPointScrubbed = { scrubTrendIdx = it },
                 )
+            } else {
+                Spacer(modifier = Modifier.height(12.dp))
+                val sessionProgress = (state.validSessionCount.coerceIn(0, 5) / 5f).coerceAtLeast(0.08f)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(UiR.string.health_calibration_progress, state.validSessionCount.coerceIn(0, 5)),
+                        style = CellSenseTheme.typography.labelStrong,
+                        color = colors.onSurface,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(CellSenseTheme.shapes.pill)
+                            .background(colors.outline),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(sessionProgress)
+                                .fillMaxHeight()
+                                .clip(CellSenseTheme.shapes.pill)
+                                .background(heroAccent),
+                        )
+                    }
+                }
             }
         }
 
-        LabEducationalCard(body = stringResource(UiR.string.health_edu_body))
-
-        LabEducationalCard(
-            title = stringResource(UiR.string.health_faq_title),
-            body = stringResource(UiR.string.health_faq_body),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LabExpandableNoteCard(
+                title = stringResource(UiR.string.health_edu_title),
+                body = stringResource(UiR.string.health_edu_body),
+            )
+            LabExpandableNoteCard(
+                title = stringResource(UiR.string.health_faq_title),
+                body = stringResource(UiR.string.health_faq_body),
+            )
+        }
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun HealthScreenPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {

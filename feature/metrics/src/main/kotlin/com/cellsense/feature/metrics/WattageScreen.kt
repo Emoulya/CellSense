@@ -3,24 +3,21 @@ package com.cellsense.feature.metrics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -30,9 +27,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cellsense.core.designsystem.components.ChartAreaFillStyle
 import com.cellsense.core.designsystem.components.ChartAxisPosition
 import com.cellsense.core.designsystem.components.ChartPoint
-import com.cellsense.core.designsystem.components.ExpressiveSegmentedPillRow
 import com.cellsense.core.designsystem.components.LabDetailTopBar
-import com.cellsense.core.designsystem.components.LabEducationalCard
+import com.cellsense.core.designsystem.components.LabExpandableNoteCard
 import com.cellsense.core.designsystem.components.LabKeyValueRow
 import com.cellsense.core.designsystem.components.LabLineChart
 import com.cellsense.core.designsystem.components.LabOutlineDivider
@@ -73,6 +69,9 @@ fun WattageScreen(
     val colors = CellSenseTheme.colors
     val spacing = CellSenseTheme.spacing
     val accent = if (state.isCharging) colors.charge else colors.discharge
+    var scrubIndex by remember(state.selectedRange) { mutableStateOf<Int?>(null) }
+    val activeScrub = scrubIndex?.takeIf { it in state.points.indices }
+    val displayWatts = activeScrub?.let { state.points[it].yValue } ?: state.powerWatts
 
     Column(
         modifier = modifier
@@ -91,47 +90,19 @@ fun WattageScreen(
             backContentDescription = stringResource(UiR.string.cd_back_home),
         )
 
-        // Hero Wattage
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = if (state.isCharging) Icons.Filled.BatteryChargingFull else Icons.Filled.Bolt,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(20.dp),
-                )
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = TelemetryFormatters.formatPowerWatts(state.powerWatts, includeUnit = false),
-                        style = CellSenseTheme.typography.readoutNumeral,
-                        color = accent,
-                    )
-                    Text(
-                        text = "W",
-                        style = CellSenseTheme.typography.unit,
-                        color = colors.onSurface,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                }
-            }
-            Text(
-                text = "${TelemetryFormatters.formatCurrentMa(state.currentMa)} • ${TelemetryFormatters.formatVoltageMv(state.voltageMv)}",
-                style = CellSenseTheme.typography.body,
-                color = colors.onSurfaceMuted,
-                modifier = Modifier.padding(start = 26.dp),
-            )
-        }
+        MetricHeroHeader(
+            valueText = TelemetryFormatters.formatPowerWatts(displayWatts, includeUnit = false),
+            unitText = "W",
+            valueColor = accent,
+            secondaryText = "${TelemetryFormatters.formatCurrentMa(state.currentMa)} · ${TelemetryFormatters.formatVoltageMv(state.voltageMv)}",
+            isScrubbing = activeScrub != null,
+            onResetScrub = { scrubIndex = null },
+            leadingIcon = if (state.isCharging) Icons.Filled.BatteryChargingFull else Icons.Filled.Bolt,
+            leadingIconTint = accent,
+        )
 
-        // Line Chart
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 16.dp,
         ) {
             val yLabels = remember(state.yMaxWatts) {
@@ -150,30 +121,25 @@ fun WattageScreen(
                 yMax = state.yMaxWatts,
                 yLabels = yLabels,
                 xLabels = xLabels,
-                lineColor = colors.discharge,
+                lineColor = accent,
                 yAxisPosition = ChartAxisPosition.LEFT,
                 areaFillStyle = ChartAreaFillStyle.VERTICAL_GRADIENT,
-                endpointBadgeText = TelemetryFormatters.formatPowerWatts(state.powerWatts),
+                endpointBadgeText = TelemetryFormatters.formatPowerWatts(displayWatts),
                 chartHeight = 196.dp,
+                selectedIndex = activeScrub,
+                onPointScrubbed = { scrubIndex = it },
                 accessibilityLabel = stringResource(UiR.string.wattage_title),
             )
         }
 
-        // Time Range Selector
-        val rangeLabels = mapOf(
-            TimeRange.ONE_MIN to stringResource(UiR.string.range_1m),
-            TimeRange.TEN_MIN to stringResource(UiR.string.range_10m),
-            TimeRange.ONE_HOUR to stringResource(UiR.string.range_1h),
-            TimeRange.SIX_HOURS to stringResource(UiR.string.range_6h),
-        )
-        ExpressiveSegmentedPillRow(
-            options = TimeRange.entries,
-            selectedOption = state.selectedRange,
-            onOptionSelected = onSelectRange,
-            labelProvider = { rangeLabels[it] ?: it.label },
+        MetricTimeRangeSelector(
+            selectedRange = state.selectedRange,
+            onSelectRange = {
+                scrubIndex = null
+                onSelectRange(it)
+            },
         )
 
-        // Summary Statistics
         LabStatSummaryCard(
             columns = listOf(
                 LabStatColumn(
@@ -191,10 +157,8 @@ fun WattageScreen(
             ),
         )
 
-        // Power Components Detail Card
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 0.dp,
         ) {
             LabKeyValueRow(
@@ -208,18 +172,20 @@ fun WattageScreen(
             )
         }
 
-        // Educational Cards
-        LabEducationalCard(
-            body = stringResource(UiR.string.wattage_edu_body),
-        )
-        LabEducationalCard(
-            title = stringResource(UiR.string.wattage_faq_title),
-            body = stringResource(UiR.string.wattage_faq_body),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LabExpandableNoteCard(
+                title = stringResource(UiR.string.wattage_edu_title),
+                body = stringResource(UiR.string.wattage_edu_body),
+            )
+            LabExpandableNoteCard(
+                title = stringResource(UiR.string.wattage_faq_title),
+                body = stringResource(UiR.string.wattage_faq_body),
+            )
+        }
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun WattageScreenPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
