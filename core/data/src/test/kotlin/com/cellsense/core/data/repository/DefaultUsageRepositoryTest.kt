@@ -1,13 +1,17 @@
 package com.cellsense.core.data.repository
 
 import app.cash.turbine.test
+import com.cellsense.core.database.dao.SessionDao
 import com.cellsense.core.database.dao.UsageDao
 import com.cellsense.core.database.entity.AppDrainDailyEntity
 import com.cellsense.core.database.entity.DailyScreenUsageEntity
+import com.cellsense.core.database.entity.DischargeSessionEntity
 import com.cellsense.core.domain.repository.ForegroundAppSource
 import com.cellsense.core.model.ForegroundUsageSlice
+import com.cellsense.core.model.ScreenOnSource
 import com.cellsense.core.model.SystemAppForegroundUsage
 import com.cellsense.core.model.SystemDailyUsageSummary
+import com.cellsense.core.model.UsageBucketKind
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -21,6 +25,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -29,7 +34,7 @@ import java.time.LocalDate
 class DefaultUsageRepositoryTest {
 
     @Test
-    fun `recordUsageSlices distributes drain proportionally and flushes batch cleanly`() = runTest {
+    fun `recordUsageSlices splits measured drain vs charging time and separates standby from launcher`() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val today = LocalDate.now().toEpochDay()
 
@@ -41,63 +46,129 @@ class DefaultUsageRepositoryTest {
             coEvery { getAppDrainForDay(today) } returns emptyList()
             coEvery { applyUsageBatch(capture(capturedDaily), capture(capturedApps)) } just runs
         }
+        val sessionDao = mockk<SessionDao>(relaxed = true) {
+            every { observeDischargeSessionsSince(any()) } returns flowOf(emptyList())
+        }
         val fgSource = mockk<ForegroundAppSource>(relaxed = true) {
             every { hasUsageAccess() } returns true
         }
 
         val repo = DefaultUsageRepository(
             usageDao = usageDao,
+            sessionDao = sessionDao,
             foregroundAppSource = fgSource,
             ioDispatcher = dispatcher,
             defaultDispatcher = dispatcher,
         )
 
+        // Interval 1: Discharging on battery
         repo.recordUsageSlices(
             slices = listOf(
-                ForegroundUsageSlice(today, "com.tiktok", "TikTok", durationMs = 12_000L, isScreenOn = true),
-                ForegroundUsageSlice(today, "com.cellsense.app", "CellSense", durationMs = 3_000L, isScreenOn = true),
+                ForegroundUsageSlice(today, "com.tiktok", "TikTok", durationMs = 12_000L, isScreenOn = true, isDrainMeasured = true),
+                ForegroundUsageSlice(today, null, null, durationMs = 3_000L, isScreenOn = true, isDrainMeasured = true, isLauncherOrSystemOverlay = true),
             ),
             totalDrainMah = 100.0,
+            monitoredDeltaMs = 15_000L,
         )
-        repo.flushUsageBuffer()
+        // Interval 2: Plugged in charging -> foreground time must still accrue, measuredForegroundMs & drain stay untouched
+        repo.recordUsageSlices(
+            slices = listOf(
+                ForegroundUsageSlice(today, "com.tiktok", "TikTok", durationMs = 60_000L, isScreenOn = true, isDrainMeasured = false),
+            ),
+            totalDrainMah = 0.0,
+            monitoredDeltaMs = 60_000L,
+        )
+        // Interval 3: Screen-off standby triggers immediate flush and routes to SCREEN_OFF_STANDBY_PKG
+        repo.recordUsageSlices(
+            slices = listOf(
+                ForegroundUsageSlice(today, null, null, durationMs = 30_000L, isScreenOn = false, isDrainMeasured = true),
+            ),
+            totalDrainMah = 15.0,
+            monitoredDeltaMs = 30_000L,
+        )
 
-        coVerify(exactly = 1) { usageDao.applyUsageBatch(any(), any()) }
-        assertEquals(15_000L, capturedDaily.captured.single().screenOnMs)
-        assertEquals(100.0, capturedDaily.captured.single().totalDrainMah, 0.01)
+        coVerify(atLeast = 1) { usageDao.applyUsageBatch(any(), any()) }
+        val daily = capturedDaily.captured.single()
+        assertEquals(75_000L, daily.screenOnMs)
+        assertEquals(30_000L, daily.screenOffMs)
+        assertEquals(115.0, daily.totalDrainMah, 0.01)
+        assertEquals(105_000L, daily.monitoredMs)
 
         val byPkg = capturedApps.captured.associateBy { it.packageName }
+        assertEquals(72_000L, byPkg["com.tiktok"]!!.foregroundMs)
+        assertEquals(12_000L, byPkg["com.tiktok"]!!.measuredForegroundMs)
         assertEquals(80.0, byPkg["com.tiktok"]!!.measuredMah, 0.01)
-        assertEquals(20.0, byPkg["com.cellsense.app"]!!.measuredMah, 0.01)
+
+        assertEquals(3_000L, byPkg[DefaultUsageRepository.SYSTEM_LAUNCHER_PKG]!!.foregroundMs)
+        assertEquals(20.0, byPkg[DefaultUsageRepository.SYSTEM_LAUNCHER_PKG]!!.measuredMah, 0.01)
+
+        assertEquals(0L, byPkg[DefaultUsageRepository.SCREEN_OFF_STANDBY_PKG]!!.foregroundMs)
+        assertEquals(15.0, byPkg[DefaultUsageRepository.SCREEN_OFF_STANDBY_PKG]!!.measuredMah, 0.01)
     }
 
     @Test
-    fun `refreshSystemUsageSnapshot reconciles system foreground time with measured mAh and caps stale system bloat`() = runTest {
+    fun `refreshSystemUsageSnapshot reconciles single screenOn source, detects outliers, and estimates charging-heavy apps`() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val today = LocalDate.now().toEpochDay()
 
-        val staleDbApps = MutableStateFlow(
+        val dbApps = MutableStateFlow(
             listOf(
-                AppDrainDailyEntity(today, DefaultUsageRepository.SYSTEM_BACKGROUND_PKG, "System & Background", 11_220_000L, 1_400.0, true),
-                AppDrainDailyEntity(today, "com.mi.android.globallauncher", "POCO Launcher", 1_320_000L, 150.0, false),
-                AppDrainDailyEntity(today, "com.tiktok", "TikTok", 1_020_000L, 156.0, false),
+                AppDrainDailyEntity(today, DefaultUsageRepository.SYSTEM_BACKGROUND_PKG, "System & Background", 11_220_000L, 1_400.0, true, attributionVersion = 1),
+                AppDrainDailyEntity(today, "com.mi.android.globallauncher", "POCO Launcher", 1_320_000L, 150.0, false, attributionVersion = 1),
+                AppDrainDailyEntity(today, "com.tiktok", "TikTok", 7_200_000L, 600.0, false, measuredForegroundMs = 3_600_000L, attributionVersion = 2),
+                // BRImo outlier: 41 mAh recorded inside 60s measured foreground (2,460 mA > 1,500 mA limit)
+                AppDrainDailyEntity(today, "id.co.bri.brimo", "BRImo", 60_000L, 41.0, false, measuredForegroundMs = 60_000L, attributionVersion = 2),
             ),
         )
+        // DB ticks had HIGHER screenOnMs (25M ms due to lockscreen) than replay (20M ms): must NOT use max()!
         val dbDaily = MutableStateFlow(
-            listOf(DailyScreenUsageEntity(today, screenOnMs = 17_580_000L, screenOffMs = 0L, totalDrainMah = 1_706.0)),
+            listOf(DailyScreenUsageEntity(today, screenOnMs = 25_000_000L, screenOffMs = 30_000_000L, totalDrainMah = 2_191.0)),
         )
 
         val usageDao = mockk<UsageDao>(relaxed = true) {
             every { observeDailyScreenUsageSince(any()) } returns dbDaily
-            every { observeAppDrainSince(any()) } returns staleDbApps
+            every { observeAppDrainForDay(today) } returns dbApps
+            every { observeAppDrainSince(any()) } returns dbApps
+            coEvery { getDailyScreenUsage(today) } returns dbDaily.value.single()
+            coEvery { getAppDrainForDay(today) } returns dbApps.value
+        }
+        val sessionDao = mockk<SessionDao>(relaxed = true) {
+            // Global screen-on rate = 600 mAh / 2h = 300 mA
+            every { observeDischargeSessionsSince(any()) } returns flowOf(
+                listOf(
+                    DischargeSessionEntity(
+                        id = 1L,
+                        startTimeMs = 1_000L,
+                        endTimeMs = 7_201_000L,
+                        startLevelPct = 90,
+                        endLevelPct = 78,
+                        usedMah = 700.0,
+                        avgTempC = 34.0,
+                        maxTempC = 36.0,
+                        screenOnDurationMs = 7_200_000L,
+                        screenOnUsedMah = 600.0,
+                        screenOnDropPct = 10,
+                        screenOffDurationMs = 3_600_000L,
+                        screenOffUsedMah = 100.0,
+                        screenOffDropPct = 2,
+                        isOngoing = false,
+                    ),
+                ),
+            )
         }
 
         val sysSummary = SystemDailyUsageSummary(
             epochDay = today,
             screenOnMs = 20_000_000L,
             apps = listOf(
-                SystemAppForegroundUsage("com.shinigami.scans", "Shinigami Scans", 8_280_000L),
-                SystemAppForegroundUsage("com.tiktok", "TikTok", 8_160_000L),
+                // Used heavily while charging (measuredForegroundMs == 0L < 5m threshold -> uses 300 mA global rate!)
+                SystemAppForegroundUsage("com.shinigami.scans", "Shinigami Scans", 7_200_000L, launchCount = 3, lastUsedMs = 999_000L),
+                // Used 2h total (1h on battery = 600 mAh -> 600 mA rate -> est. 1,200 mAh)
+                SystemAppForegroundUsage("com.tiktok", "TikTok", 7_200_000L, launchCount = 5, lastUsedMs = 1_500_000L),
+                SystemAppForegroundUsage("id.co.bri.brimo", "BRImo", 60_000L, launchCount = 1, lastUsedMs = 500_000L),
             ),
+            launcherScreenOnMs = 5_540_000L,
+            unattributedScreenOnMs = 0L,
         )
         val fgSource = mockk<ForegroundAppSource>(relaxed = true) {
             every { hasUsageAccess() } returns true
@@ -106,6 +177,7 @@ class DefaultUsageRepositoryTest {
 
         val repo = DefaultUsageRepository(
             usageDao = usageDao,
+            sessionDao = sessionDao,
             foregroundAppSource = fgSource,
             ioDispatcher = dispatcher,
             defaultDispatcher = dispatcher,
@@ -113,23 +185,49 @@ class DefaultUsageRepositoryTest {
 
         repo.refreshSystemUsageSnapshot(days = 7)
 
+        // Single screenOnMs source uses SYSTEM_EVENTS (20M), NOT max(25M, 20M)
+        repo.observeDailyScreenUsage(7).test {
+            val todayUsage = awaitItem().last()
+            assertEquals(20_000_000L, todayUsage.screenOnMs)
+            assertEquals(ScreenOnSource.SYSTEM_EVENTS, todayUsage.screenOnSource)
+            cancelAndIgnoreRemainingEvents()
+        }
+
         repo.observeAppUsageBreakdownForDay(today).test {
             val apps = awaitItem()
             val byPkg = apps.associateBy { it.packageName }
 
-            // Unmonitored Shinigami Scans gets system time & 0.0 measured mAh
-            assertEquals(8_280_000L, byPkg["com.shinigami.scans"]!!.foregroundMs)
-            assertEquals(0.0, byPkg["com.shinigami.scans"]!!.measuredMah, 0.01)
+            // Shinigami Scans (2h foreground, 0h measured on battery): estimated via 300 mA global rate -> 600 mAh Est.
+            val scans = byPkg["com.shinigami.scans"]!!
+            assertTrue(scans.isEstimated)
+            assertFalse(scans.isOutlier)
+            assertEquals(600.0, scans.estimatedMah, 0.5)
 
-            // Monitored TikTok gets system time + sensor mAh
-            assertEquals(8_160_000L, byPkg["com.tiktok"]!!.foregroundMs)
-            assertEquals(156.0, byPkg["com.tiktok"]!!.measuredMah, 0.01)
+            // TikTok (2h foreground, 1h measured = 600 mAh): 600 mA rate -> 1,200 mAh Est.
+            val tiktok = byPkg["com.tiktok"]!!
+            assertTrue(tiktok.isEstimated)
+            assertEquals(600.0, tiktok.measuredMah, 0.01)
+            assertEquals(1_200.0, tiktok.estimatedMah, 0.5)
 
-            // Stale launcher folded cleanly & System & Background unattributed time reflects true remainder
+            // BRImo outlier flagged and excluded from ranking estimate
+            val brimo = byPkg["id.co.bri.brimo"]!!
+            assertTrue(brimo.isOutlier)
+            assertEquals(0.0, brimo.estimatedMah, 0.01)
+
+            // Legacy launcher/system folded to Screen-off Standby vs interactive System & Launcher
             assertTrue("com.mi.android.globallauncher" !in byPkg)
-            val system = byPkg[DefaultUsageRepository.SYSTEM_BACKGROUND_PKG]!!
-            assertEquals(20_000_000L - (8_280_000L + 8_160_000L), system.foregroundMs)
-            assertEquals(1_550.0, system.measuredMah, 0.01)
+            val standby = byPkg[DefaultUsageRepository.SCREEN_OFF_STANDBY_PKG]!!
+            assertEquals(UsageBucketKind.SCREEN_OFF_STANDBY, standby.bucketKind)
+            assertEquals(0L, standby.foregroundMs)
+            assertEquals(1_550.0, standby.measuredMah, 0.01)
+
+            val launcher = byPkg[DefaultUsageRepository.SYSTEM_LAUNCHER_PKG]!!
+            assertEquals(UsageBucketKind.SYSTEM_LAUNCHER, launcher.bucketKind)
+            assertEquals(5_540_000L, launcher.foregroundMs)
+
+            // Strict foreground sum invariant: userApps + launcher == sysSummary.screenOnMs
+            val totalScreenMs = apps.sumOf { it.foregroundMs }
+            assertEquals(sysSummary.screenOnMs, totalScreenMs)
             cancelAndIgnoreRemainingEvents()
         }
     }
