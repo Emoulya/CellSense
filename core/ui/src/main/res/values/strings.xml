@@ -23,6 +23,7 @@
     <string name="home_discharging_left">Discharging · ~%1$s left</string>
     <string name="home_discharging_active">Discharging · calibrating rate</string>
     <string name="home_not_charging">Plugged · not charging</string>
+    <string name="home_live_interval">Live · %1$ds</string>
     <string name="home_live_metrics">Electrical telemetry</string>
     <string name="home_live_sensor_badge">Fuel gauge</string>
     <string name="metric_voltage">Voltage</string>

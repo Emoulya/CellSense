@@ -23,6 +23,7 @@
     <string name="home_discharging_left">Mengosongkan · ~%1$s tersisa</string>
     <string name="home_discharging_active">Mengosongkan · mengkalibrasi laju</string>
     <string name="home_not_charging">Terpasang · tidak mengisi daya</string>
+    <string name="home_live_interval">Aktif · %1$ds</string>
     <string name="home_live_metrics">Telemetri listrik</string>
     <string name="home_live_sensor_badge">Fuel gauge</string>
     <string name="metric_voltage">Tegangan</string>
