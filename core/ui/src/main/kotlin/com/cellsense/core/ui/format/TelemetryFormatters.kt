@@ -109,4 +109,16 @@ object TelemetryFormatters {
         val totalMinutes = (durationMs.coerceAtLeast(0L) / 60_000.0).roundToLong()
         return formatDurationMinutes(totalMinutes)
     }
+
+    /** Compact axis/badge duration (e.g. "6h", "4h 9m") without extra spaces. */
+    fun formatDurationCompact(durationMs: Long): String {
+        val mins = (durationMs.coerceAtLeast(0L) / 60_000.0).roundToLong().coerceAtLeast(0L)
+        val hours = mins / 60
+        val remMins = mins % 60
+        return when {
+            hours > 0 && remMins > 0 -> "${hours}h ${remMins}m"
+            hours > 0 -> "${hours}h"
+            else -> "${remMins}m"
+        }
+    }
 }
