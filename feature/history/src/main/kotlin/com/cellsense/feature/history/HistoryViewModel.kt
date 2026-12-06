@@ -139,6 +139,7 @@ class HistoryViewModel @Inject constructor(
         val dateAxisFmt = DateTimeFormatter.ofPattern("d MMM", locale)
         val tooltipFmt = DateTimeFormatter.ofPattern("EEE HH:mm", locale)
         val sessionDateFmt = DateTimeFormatter.ofPattern("EEE d MMM", locale)
+        val sessionTimeFmt = DateTimeFormatter.ofPattern("HH:mm", locale)
 
         val sortedSamples = feed.samples
             .filter { it.timestampMs in startMs..nowMs }
@@ -186,6 +187,8 @@ class HistoryViewModel @Inject constructor(
             .map { s ->
                 val midTs = ((s.startTimeMs + s.endTimeMs) / 2L).coerceIn(startMs, nowMs)
                 val targetFrac = ((midTs - startMs) / span).coerceIn(0f, 1f)
+                val startClock = sessionTimeFmt.format(Instant.ofEpochMilli(s.startTimeMs).atZone(zone))
+                val endClock = sessionTimeFmt.format(Instant.ofEpochMilli(s.endTimeMs).atZone(zone))
                 HistoryChargingSessionUi(
                     id = s.id,
                     dateLabel = sessionDateFmt.format(Instant.ofEpochMilli(s.startTimeMs).atZone(zone)),
@@ -194,6 +197,10 @@ class HistoryViewModel @Inject constructor(
                     durationMs = s.durationMs,
                     avgPowerWatts = s.avgPowerWatts.toFloat(),
                     targetFraction = targetFrac,
+                    timeWindowLabel = "$startClock → $endClock",
+                    chargedMah = kotlin.math.abs(s.integratedMah).toInt(),
+                    peakPowerWatts = s.peakPowerWatts.toFloat(),
+                    maxTempC = s.maxTempC.toFloat(),
                 )
             }
             .toImmutableList()

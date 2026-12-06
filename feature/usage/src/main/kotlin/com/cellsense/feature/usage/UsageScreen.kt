@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -26,16 +25,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -49,22 +43,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cellsense.core.designsystem.components.DailyBarChart
 import com.cellsense.core.designsystem.components.DailyBarEntry
+import com.cellsense.core.designsystem.components.LabStatColumn
+import com.cellsense.core.designsystem.components.LabStatSummaryCard
 import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.components.SegmentedPillBar
 import com.cellsense.core.designsystem.theme.CellSenseTheme
@@ -130,12 +123,6 @@ fun UsageScreen(
         UsageSortMode.BY_TIME to stringResource(UiR.string.usage_sort_time),
     )
 
-    val overlineStyle = CellSenseTheme.typography.label.copy(
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.8.sp,
-    )
-
     val activeScopeCaption = if (state.periodScope == UsagePeriodScope.SEVEN_DAYS) {
         stringResource(UiR.string.usage_scope_7_days)
     } else {
@@ -149,36 +136,24 @@ fun UsageScreen(
             .statusBarsPadding()
             .padding(horizontal = spacing.screenMargin),
     ) {
-        // Overview + Scope Switch Header (aligned with History & Home)
-        item(key = "header") {
+        // Unified Header Row + Period Scope Switch
+        item(key = "header", contentType = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 16.dp, bottom = 14.dp),
+                    .padding(top = 16.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = stringResource(UiR.string.usage_overview),
-                        style = overlineStyle,
-                        color = colors.onSurfaceMuted,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = stringResource(UiR.string.usage_title),
-                        style = CellSenseTheme.typography.screenTitle.copy(
-                            fontSize = 20.sp,
-                            lineHeight = 26.sp,
-                        ),
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        modifier = Modifier.sectionHeading(),
-                    )
-                }
+                Text(
+                    text = stringResource(UiR.string.usage_title),
+                    style = CellSenseTheme.typography.screenTitle,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .sectionHeading(),
+                )
 
                 SegmentedPillBar(
                     options = UsagePeriodScope.entries,
@@ -192,57 +167,37 @@ fun UsageScreen(
         }
 
         if (!state.hasUsagePermission) {
-            item(key = "permission_banner") {
+            item(key = "permission_banner", contentType = "permission_banner") {
                 LabSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
-                    showBorder = true,
                     contentPadding = 16.dp,
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Box(
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(UiR.string.usage_permission_title),
+                            style = CellSenseTheme.typography.sectionTitle,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = stringResource(UiR.string.usage_permission_body),
+                            style = CellSenseTheme.typography.body,
+                            color = colors.onSurfaceMuted,
+                        )
+                        Button(
+                            onClick = onGrantUsageAccessClick,
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.discharge.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
+                                .padding(top = 4.dp)
+                                .defaultMinSize(minHeight = spacing.touchTarget),
+                            shape = CellSenseTheme.shapes.control,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.discharge,
+                                contentColor = colors.onDischarge,
+                            ),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AdminPanelSettings,
-                                contentDescription = null,
-                                tint = colors.discharge,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = stringResource(UiR.string.usage_permission_title),
-                                style = CellSenseTheme.typography.sectionTitle,
-                                color = colors.onSurface,
+                                text = stringResource(UiR.string.usage_grant_access),
+                                style = CellSenseTheme.typography.unitStrong,
                             )
-                            Text(
-                                text = stringResource(UiR.string.usage_permission_body),
-                                style = CellSenseTheme.typography.body,
-                                color = colors.onSurfaceMuted,
-                            )
-                            OutlinedButton(
-                                onClick = onGrantUsageAccessClick,
-                                modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .defaultMinSize(minHeight = spacing.touchTarget),
-                                shape = CellSenseTheme.shapes.chip,
-                                border = BorderStroke(1.dp, colors.discharge),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = colors.discharge,
-                                ),
-                            ) {
-                                Text(
-                                    text = stringResource(UiR.string.usage_grant_access),
-                                    style = CellSenseTheme.typography.unitStrong,
-                                )
-                            }
                         }
                     }
                 }
@@ -250,8 +205,8 @@ fun UsageScreen(
             }
         }
 
-        // Main Screen Activity Card (aligned with History Trend Analysis Card)
-        item(key = "screen_on_summary") {
+        // Main Screen Time Card + Y-Axis Scale Bar Chart
+        item(key = "screen_on_summary", contentType = "screen_chart") {
             val activeBar = state.dailyBars.getOrNull(state.selectedDayIndex)
             val heroValue = when {
                 state.periodScope == UsagePeriodScope.SEVEN_DAYS && state.dailyAvgScreenOnMs > 0L ->
@@ -268,10 +223,8 @@ fun UsageScreen(
 
             LabSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
-                showBorder = true,
                 contentPadding = 16.dp,
             ) {
-                // Card header + accent badge
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -281,67 +234,26 @@ fun UsageScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = stringResource(UiR.string.usage_screen_activity),
-                            style = overlineStyle,
-                            color = colors.onSurfaceMuted,
-                            maxLines = 1,
-                        )
                         Text(
                             text = stringResource(UiR.string.usage_screen_on_time),
                             style = CellSenseTheme.typography.sectionTitle,
                             color = colors.onSurface,
                             maxLines = 1,
                         )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.discharge.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.BarChart,
-                            contentDescription = null,
-                            tint = colors.discharge,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Readout + Date Pill Chip
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
                         Text(
                             text = stringResource(UiR.string.usage_daily_avg_inline, avgText),
                             style = CellSenseTheme.typography.label,
                             color = colors.onSurfaceMuted,
-                        )
-                        Text(
-                            text = heroValue,
-                            style = CellSenseTheme.typography.readoutNumeral,
-                            color = colors.discharge,
                         )
                     }
 
                     if (activeBar != null) {
                         Row(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.background)
-                                .border(1.dp, colors.outline, CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .clip(CellSenseTheme.shapes.chip)
+                                .background(colors.surfaceRaised)
+                                .border(1.dp, colors.outline, CellSenseTheme.shapes.chip)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -361,6 +273,14 @@ fun UsageScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = heroValue,
+                    style = CellSenseTheme.typography.readoutNumeral,
+                    color = colors.discharge,
+                )
+
                 Spacer(modifier = Modifier.height(14.dp))
 
                 if (state.dailyBars.isNotEmpty()) {
@@ -369,14 +289,15 @@ fun UsageScreen(
                         selectedIndex = state.selectedDayIndex,
                         onBarSelected = onSelectDay,
                         barColor = colors.discharge,
+                        yAxisLabels = state.barYAxisLabels,
                     )
                 }
             }
             Spacer(modifier = Modifier.height(spacing.sectionGap))
         }
 
-        // Day / Period Summary Cards (aligned with Home & History 3-column summary)
-        item(key = "summary") {
+        // Unified 3-Column Day / Period Summary Strip
+        item(key = "summary", contentType = "summary_strip") {
             val summaryTitle = if (state.periodScope == UsagePeriodScope.SEVEN_DAYS) {
                 stringResource(UiR.string.usage_period_summary)
             } else {
@@ -402,61 +323,39 @@ fun UsageScreen(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val screenText = if (state.selectedScreenOnMs > 0L) {
-                    TelemetryFormatters.formatDurationMillis(state.selectedScreenOnMs)
-                } else {
-                    stringResource(UiR.string.not_available)
-                }
-                UsageSummaryMetricCard(
-                    icon = Icons.Outlined.Smartphone,
-                    iconTint = colors.discharge,
-                    value = screenText,
-                    unit = "",
-                    label = stringResource(UiR.string.usage_summary_screen_on),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-
-                val hasDrain = state.selectedDrainMah > 0
-                val drainValue = if (hasDrain) {
-                    TelemetryFormatters.formatCapacityMah(state.selectedDrainMah, includeUnit = false)
-                } else {
-                    stringResource(UiR.string.not_available)
-                }
-                UsageSummaryMetricCard(
-                    icon = Icons.Filled.Bolt,
-                    iconTint = colors.charge,
-                    value = drainValue,
-                    unit = if (hasDrain) "mAh" else "",
-                    label = stringResource(UiR.string.usage_summary_battery_used),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-
-                UsageSummaryMetricCard(
-                    icon = Icons.Outlined.Apps,
-                    iconTint = colors.positive,
-                    value = state.activeAppsCount.toString(),
-                    unit = "",
-                    label = stringResource(UiR.string.usage_summary_apps),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
+            val screenText = if (state.selectedScreenOnMs > 0L) {
+                TelemetryFormatters.formatDurationMillis(state.selectedScreenOnMs)
+            } else {
+                stringResource(UiR.string.not_available)
             }
+            val drainText = if (state.selectedDrainMah > 0) {
+                TelemetryFormatters.formatCapacityMah(state.selectedDrainMah)
+            } else {
+                stringResource(UiR.string.not_available)
+            }
+
+            LabStatSummaryCard(
+                columns = listOf(
+                    LabStatColumn(
+                        label = stringResource(UiR.string.usage_summary_screen_on),
+                        value = screenText,
+                        valueColor = colors.discharge,
+                    ),
+                    LabStatColumn(
+                        label = stringResource(UiR.string.usage_summary_battery_used),
+                        value = drainText,
+                    ),
+                    LabStatColumn(
+                        label = stringResource(UiR.string.usage_summary_apps),
+                        value = state.activeAppsCount.toString(),
+                    ),
+                ),
+            )
             Spacer(modifier = Modifier.height(spacing.sectionGap))
         }
 
         // App Activity Breakdown Header
-        item(key = "app_breakdown_header") {
+        item(key = "app_breakdown_header", contentType = "apps_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -464,24 +363,15 @@ fun UsageScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = stringResource(UiR.string.usage_app_activity),
-                        style = overlineStyle,
-                        color = colors.onSurfaceMuted,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = stringResource(UiR.string.usage_app_breakdown),
-                        style = CellSenseTheme.typography.sectionTitle,
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        modifier = Modifier.sectionHeading(),
-                    )
-                }
+                Text(
+                    text = stringResource(UiR.string.usage_app_breakdown),
+                    style = CellSenseTheme.typography.sectionTitle,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .weight(1f)
+                        .sectionHeading(),
+                )
 
                 SegmentedPillBar(
                     options = UsageSortMode.entries,
@@ -495,10 +385,9 @@ fun UsageScreen(
         }
 
         if (state.apps.isEmpty()) {
-            item(key = "apps_empty") {
+            item(key = "apps_empty", contentType = "empty_card") {
                 LabSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
-                    showBorder = true,
                     contentPadding = 16.dp,
                 ) {
                     Text(
@@ -512,6 +401,7 @@ fun UsageScreen(
             itemsIndexed(
                 items = state.apps,
                 key = { _, item -> item.packageName },
+                contentType = { _, _ -> "app_row" },
             ) { _, row ->
                 AppUsageBreakdownCard(
                     row = row,
@@ -522,14 +412,14 @@ fun UsageScreen(
             }
 
             if (state.totalAppsCount > UsageViewModel.COLLAPSED_APP_LIMIT) {
-                item(key = "toggle_show_all") {
+                item(key = "toggle_show_all", contentType = "toggle_button") {
                     OutlinedButton(
                         onClick = onToggleShowAll,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp)
                             .defaultMinSize(minHeight = spacing.touchTarget),
-                        shape = CellSenseTheme.shapes.chip,
+                        shape = CellSenseTheme.shapes.control,
                         border = BorderStroke(1.dp, colors.outline),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = colors.discharge,
@@ -548,78 +438,9 @@ fun UsageScreen(
             }
         }
 
-        item(key = "bottom_spacer") {
+        item(key = "bottom_spacer", contentType = "spacer") {
             Spacer(modifier = Modifier.height(24.dp))
         }
-    }
-}
-
-@Composable
-private fun UsageSummaryMetricCard(
-    icon: ImageVector,
-    iconTint: Color,
-    value: String,
-    unit: String,
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    val colors = CellSenseTheme.colors
-    LabSurfaceCard(
-        modifier = modifier,
-        showBorder = true,
-        contentPadding = 10.dp,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.background)
-                .border(1.dp, colors.outline.copy(alpha = 0.65f), RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = value,
-                style = CellSenseTheme.typography.metricCompact.copy(fontSize = 18.sp),
-                color = colors.onSurface,
-                maxLines = 1,
-            )
-            if (unit.isNotBlank()) {
-                Text(
-                    text = unit,
-                    style = CellSenseTheme.typography.label,
-                    color = colors.onSurfaceMuted,
-                    modifier = Modifier.padding(bottom = 1.dp),
-                    maxLines = 1,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        Text(
-            text = label,
-            style = CellSenseTheme.typography.label.copy(
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-            ),
-            color = colors.onSurfaceMuted,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -666,7 +487,6 @@ private fun AppUsageBreakdownCard(
 
     LabSurfaceCard(
         modifier = modifier.fillMaxWidth(),
-        showBorder = true,
         contentPadding = 14.dp,
     ) {
         Row(
@@ -677,9 +497,9 @@ private fun AppUsageBreakdownCard(
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(CellSenseTheme.shapes.control)
                     .background(colors.background)
-                    .border(1.dp, colors.outline.copy(alpha = 0.65f), RoundedCornerShape(10.dp)),
+                    .border(1.dp, colors.outline, CellSenseTheme.shapes.control),
                 contentAlignment = Alignment.Center,
             ) {
                 if (iconBitmap != null) {
@@ -720,27 +540,27 @@ private fun AppUsageBreakdownCard(
 
             Text(
                 text = primaryReadout,
-                style = CellSenseTheme.typography.metricCompact.copy(fontSize = 18.sp),
+                style = CellSenseTheme.typography.metricCompact,
                 color = primaryColor,
                 maxLines = 1,
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(5.dp)
-                .clip(CircleShape)
-                .background(colors.outline.copy(alpha = 0.65f)),
+                .height(4.dp)
+                .clip(CellSenseTheme.shapes.pill)
+                .background(colors.outline),
         ) {
             if (row.progressFraction > 0f) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(row.progressFraction.coerceIn(0.02f, 1f))
                         .fillMaxHeight()
-                        .clip(CircleShape)
+                        .clip(CellSenseTheme.shapes.pill)
                         .background(colors.discharge),
                 )
             }
@@ -808,7 +628,7 @@ private fun openUsageAccessSettings(context: Context) {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun UsageScreenPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
@@ -819,14 +639,15 @@ private fun UsageScreenPreview() {
                 selectedDrainMah = 935,
                 activeAppsCount = 3,
                 dailyBars = persistentListOf(
-                    DailyBarEntry("Mon", "M", "3 h 18 m", 0.56f),
-                    DailyBarEntry("Tue", "T", "4 h 45 m", 0.82f),
-                    DailyBarEntry("Wed", "W", "3 h 52 m", 0.66f),
-                    DailyBarEntry("Thu", "T", "5 h 48 m", 1.0f),
-                    DailyBarEntry("Fri", "F", "4 h 10 m", 0.72f),
-                    DailyBarEntry("Sat", "S", "5 h 20 m", 0.92f),
-                    DailyBarEntry("Today", "S", "5 h 12 m", 0.90f),
+                    DailyBarEntry("M", "Mon", "3 h 18 m", 0.56f),
+                    DailyBarEntry("T", "Tue", "4 h 45 m", 0.82f),
+                    DailyBarEntry("W", "Wed", "3 h 52 m", 0.66f),
+                    DailyBarEntry("T", "Thu", "5 h 48 m", 1.0f),
+                    DailyBarEntry("F", "Fri", "4 h 10 m", 0.72f),
+                    DailyBarEntry("S", "Sat", "5 h 20 m", 0.92f),
+                    DailyBarEntry("S", "Today", "5 h 12 m", 0.90f),
                 ),
+                barYAxisLabels = persistentListOf("5h 48m", "2h 54m", "0"),
                 selectedDayIndex = 6,
                 selectedDayLabel = "Today",
                 hasUsagePermission = true,

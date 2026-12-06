@@ -11,6 +11,7 @@ import com.cellsense.core.domain.usecase.UsageDashboardFeed
 import com.cellsense.core.model.UsageSortMode
 import com.cellsense.core.ui.format.TelemetryFormatters
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -216,6 +217,16 @@ class UsageViewModel @Inject constructor(
         }
 
         val visibleApps = if (expandAll) allAppRows else allAppRows.take(COLLAPSED_APP_LIMIT)
+        val hasAnyBarScreenOn = dailyEntries.any { it.screenOnMs > 0L }
+        val barYLabels = if (hasAnyBarScreenOn) {
+            persistentListOf(
+                TelemetryFormatters.formatDurationCompact(maxMs),
+                TelemetryFormatters.formatDurationCompact(maxMs / 2L),
+                "0",
+            )
+        } else {
+            persistentListOf()
+        }
 
         return UsageUiState(
             dailyAvgScreenOnMs = avgScreenOnMs,
@@ -223,6 +234,7 @@ class UsageViewModel @Inject constructor(
             selectedDrainMah = selectedDrainMah,
             activeAppsCount = activeAppsCount,
             dailyBars = bars,
+            barYAxisLabels = barYLabels,
             selectedDayIndex = clampedIdx,
             periodScope = scope,
             selectedDayLabel = selectedDayLabel,

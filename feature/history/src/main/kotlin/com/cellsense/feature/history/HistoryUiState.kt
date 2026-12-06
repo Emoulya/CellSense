@@ -24,6 +24,10 @@ data class HistoryChargingSessionUi(
     val durationMs: Long,
     val avgPowerWatts: Float,
     val targetFraction: Float,
+    val timeWindowLabel: String = "",
+    val chargedMah: Int = 0,
+    val peakPowerWatts: Float = 0f,
+    val maxTempC: Float = 0f,
 ) {
     val chargeGainFraction: Float
         get() = ((endLevelPct - startLevelPct).coerceIn(4, 100)) / 100f
