@@ -190,11 +190,30 @@ data class PowerByLevelPoint(
     val tempCelsius: Float,
 )
 
+enum class ScreenOnSource(val code: Int) {
+    SERVICE_TICKS(0),
+    SYSTEM_EVENTS(1),
+    ;
+
+    companion object {
+        fun fromCode(code: Int): ScreenOnSource = entries.firstOrNull { it.code == code } ?: SERVICE_TICKS
+    }
+}
+
+enum class UsageBucketKind {
+    USER_APP,
+    SYSTEM_LAUNCHER,
+    SCREEN_OFF_STANDBY,
+    LEGACY_SYSTEM_BACKGROUND,
+}
+
 data class DailyScreenUsage(
     val epochDay: Long,
     val screenOnMs: Long,
     val screenOffMs: Long,
     val totalDrainMah: Double,
+    val screenOnSource: ScreenOnSource = ScreenOnSource.SERVICE_TICKS,
+    val monitoredMs: Long = 0L,
 )
 
 data class AppUsageDrain(
@@ -204,6 +223,18 @@ data class AppUsageDrain(
     val foregroundMs: Long,
     val measuredMah: Double,
     val isSystemOrBackground: Boolean = false,
+    val measuredForegroundMs: Long = 0L,
+    val estimatedMah: Double = measuredMah,
+    val isEstimated: Boolean = false,
+    val isOutlier: Boolean = false,
+    val launchCount: Int = 0,
+    val lastUsedMs: Long? = null,
+    val attributionVersion: Int = 2,
+    val bucketKind: UsageBucketKind = if (isSystemOrBackground) {
+        UsageBucketKind.LEGACY_SYSTEM_BACKGROUND
+    } else {
+        UsageBucketKind.USER_APP
+    },
 )
 
 data class ForegroundUsageSlice(
@@ -212,18 +243,25 @@ data class ForegroundUsageSlice(
     val appLabel: String?,
     val durationMs: Long,
     val isScreenOn: Boolean,
+    val isDrainMeasured: Boolean = true,
+    val isLauncherOrSystemOverlay: Boolean = false,
 )
 
 data class SystemAppForegroundUsage(
     val packageName: String,
     val appLabel: String,
     val foregroundMs: Long,
+    val launchCount: Int = 0,
+    val lastUsedMs: Long? = null,
 )
 
 data class SystemDailyUsageSummary(
     val epochDay: Long,
     val screenOnMs: Long,
     val apps: List<SystemAppForegroundUsage>,
+    val launcherScreenOnMs: Long = 0L,
+    val unattributedScreenOnMs: Long = 0L,
+    val lastEventTimestampMs: Long = 0L,
 )
 
 data class MetricStatistics(

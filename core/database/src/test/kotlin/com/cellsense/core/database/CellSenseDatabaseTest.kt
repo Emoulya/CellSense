@@ -2,6 +2,9 @@ package com.cellsense.core.database
 
 import android.content.Context
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.turbine.test
@@ -84,5 +87,69 @@ class CellSenseDatabaseTest {
         val ongoing = sessionDao.getOngoingChargingSession()
         assertNotNull(ongoing)
         assertEquals(id, ongoing?.id)
+    }
+
+    @Test
+    fun `migration 1 to 2 preserves existing usage rows and applies default v2 columns`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_test.db"
+        context.deleteDatabase(dbName)
+
+        // Create authentic v1 schema and seed historical data
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(1) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "CREATE TABLE IF NOT EXISTS `daily_screen_usage` (`epochDay` INTEGER NOT NULL, `screenOnMs` INTEGER NOT NULL, `screenOffMs` INTEGER NOT NULL, `totalDrainMah` REAL NOT NULL, PRIMARY KEY(`epochDay`))",
+                        )
+                        db.execSQL(
+                            "CREATE TABLE IF NOT EXISTS `app_drain_daily` (`epochDay` INTEGER NOT NULL, `packageName` TEXT NOT NULL, `appLabel` TEXT NOT NULL, `foregroundMs` INTEGER NOT NULL, `measuredMah` REAL NOT NULL, `isSystemOrBackground` INTEGER NOT NULL, PRIMARY KEY(`epochDay`, `packageName`))",
+                        )
+                        db.execSQL(
+                            "CREATE INDEX IF NOT EXISTS `index_app_drain_daily_epochDay` ON `app_drain_daily` (`epochDay`)",
+                        )
+                        db.execSQL("INSERT INTO daily_screen_usage VALUES (20400, 1800000, 3600000, 420.5)")
+                        db.execSQL("INSERT INTO app_drain_daily VALUES (20400, 'com.example.app', 'Example', 1800000, 210.0, 0)")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        helper.writableDatabase.close()
+        helper.close()
+
+        // Verify MIGRATION_1_2 executes directly on v1 DB and exposes defaults
+        val helperV2 = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(2) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        CellSenseDatabase.MIGRATION_1_2.migrate(db)
+                    }
+                })
+                .build(),
+        )
+        val migratedDb = helperV2.writableDatabase
+        migratedDb.query("SELECT screenOnMs, screenOnSource, monitoredMs FROM daily_screen_usage WHERE epochDay = 20400").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(1_800_000L, c.getLong(0))
+            assertEquals(0, c.getInt(1))
+            assertEquals(0L, c.getLong(2))
+        }
+        migratedDb.query("SELECT foregroundMs, measuredForegroundMs, launchCount, lastUsedMs, attributionVersion FROM app_drain_daily WHERE packageName = 'com.example.app'").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(1_800_000L, c.getLong(0))
+            assertEquals(0L, c.getLong(1))
+            assertEquals(0, c.getInt(2))
+            assertEquals(true, c.isNull(3))
+            assertEquals(1, c.getInt(4))
+        }
+        migratedDb.close()
+        helperV2.close()
+        context.deleteDatabase(dbName)
     }
 }

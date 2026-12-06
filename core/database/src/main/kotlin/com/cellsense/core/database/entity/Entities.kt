@@ -99,6 +99,8 @@ data class DailyScreenUsageEntity(
     val screenOnMs: Long,
     val screenOffMs: Long,
     val totalDrainMah: Double,
+    val screenOnSource: Int = 0,
+    val monitoredMs: Long = 0L,
 )
 
 @Entity(
@@ -113,4 +115,8 @@ data class AppDrainDailyEntity(
     val foregroundMs: Long,
     val measuredMah: Double,
     val isSystemOrBackground: Boolean,
+    val measuredForegroundMs: Long = 0L,
+    val launchCount: Int = 0,
+    val lastUsedMs: Long? = null,
+    val attributionVersion: Int = 1,
 )

@@ -85,6 +85,7 @@ interface UsageRepository {
     suspend fun recordUsageSlices(
         slices: List<ForegroundUsageSlice>,
         totalDrainMah: Double,
+        monitoredDeltaMs: Long = 0L,
     ) {}
     suspend fun flushUsageBuffer() {}
     suspend fun recordUsageInterval(

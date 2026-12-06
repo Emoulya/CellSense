@@ -25,7 +25,9 @@ object DatabaseModule {
         context,
         CellSenseDatabase::class.java,
         "cellsense_telemetry.db",
-    ).build()
+    )
+        .addMigrations(CellSenseDatabase.MIGRATION_1_2)
+        .build()
 
     @Provides
     fun provideTelemetryDao(db: CellSenseDatabase): TelemetryDao = db.telemetryDao()
