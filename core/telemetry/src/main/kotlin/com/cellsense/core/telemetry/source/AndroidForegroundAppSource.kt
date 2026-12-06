@@ -1,5 +1,6 @@
 package com.cellsense.core.telemetry.source
 
+import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -43,16 +44,19 @@ class AndroidForegroundAppSource @Inject constructor(
 
     override fun hasUsageAccess(): Boolean {
         val manager = appOpsManager ?: return false
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            manager.checkOpNoThrow(
+        val mode = when {
+            Build.VERSION.SDK_INT >= 36 -> manager.checkOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,
                 Process.myUid(),
                 context.packageName,
                 context.attributionTag,
             )
-        } else {
-            @Suppress("DEPRECATION")
-            manager.checkOpNoThrow(
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> @Suppress("DEPRECATION") manager.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
+            else -> @Suppress("DEPRECATION") manager.checkOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,
                 Process.myUid(),
                 context.packageName,
@@ -141,6 +145,7 @@ class AndroidForegroundAppSource @Inject constructor(
         )
     }
 
+    @SuppressLint("MissingPermission")
     private fun readReplayEvents(
         stats: UsageStatsManager,
         startMs: Long,

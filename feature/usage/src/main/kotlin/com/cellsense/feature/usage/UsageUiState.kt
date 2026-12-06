@@ -29,6 +29,7 @@ data class UsageUiState(
     val selectedDrainMah: Int = 0,
     val activeAppsCount: Int = 0,
     val dailyBars: ImmutableList<DailyBarEntry> = persistentListOf(),
+    val barYAxisLabels: ImmutableList<String> = persistentListOf(),
     val selectedDayIndex: Int = 6,
     val periodScope: UsagePeriodScope = UsagePeriodScope.SELECTED_DAY,
     val selectedDayLabel: String = "",

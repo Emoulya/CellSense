@@ -2,12 +2,12 @@ package com.cellsense.app.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +67,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.cellsense.core.designsystem.theme.CellSenseMotion
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -120,7 +121,7 @@ fun CellSenseAppShell(
                     page = tab.ordinal,
                     animationSpec = tween(
                         durationMillis = DETAIL_SLIDE_DURATION_MS,
-                        easing = FastOutSlowInEasing,
+                        easing = CellSenseMotion.EaseOut,
                     ),
                 )
             }
@@ -326,22 +327,12 @@ internal fun CellSenseBottomNavBar(
                 .widthIn(max = 520.dp)
                 .align(Alignment.CenterHorizontally)
                 .fillMaxWidth()
-                .height(80.dp)
+                .height(68.dp)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TopLevelTab.entries.forEach { tab ->
                 val isSelected = selectedRoute == tab.route
-                val pillColor = if (tab == TopLevelTab.HOME && !isCharging) {
-                    colors.discharge
-                } else {
-                    colors.chargeFill
-                }
-                val activeIconTint = if (tab == TopLevelTab.HOME && !isCharging) {
-                    colors.onDischarge
-                } else {
-                    colors.onCharge
-                }
                 val icon: ImageVector = when (tab) {
                     TopLevelTab.HOME -> when {
                         isSelected && isCharging -> Icons.Filled.BatteryChargingFull
@@ -352,6 +343,14 @@ internal fun CellSenseBottomNavBar(
                     TopLevelTab.HISTORY -> if (isSelected) Icons.AutoMirrored.Filled.ShowChart else Icons.AutoMirrored.Outlined.ShowChart
                     TopLevelTab.USAGE -> if (isSelected) Icons.Filled.BarChart else Icons.Outlined.BarChart
                     TopLevelTab.SETTINGS -> if (isSelected) Icons.Filled.Settings else Icons.Outlined.Settings
+                }
+                val activeIndicatorColor = colors.surfaceRaised
+                val activeIconTint = if (tab == TopLevelTab.HOME && isCharging) {
+                    colors.charge
+                } else if (tab == TopLevelTab.HOME) {
+                    colors.discharge
+                } else {
+                    colors.onSurface
                 }
                 val interactionSource = remember { MutableInteractionSource() }
 
@@ -371,17 +370,24 @@ internal fun CellSenseBottomNavBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(64.dp)
-                            .height(32.dp)
-                            .clip(CellSenseTheme.shapes.chip)
-                            .background(if (isSelected) pillColor else Color.Transparent),
+                            .width(56.dp)
+                            .height(30.dp)
+                            .clip(CellSenseTheme.shapes.control)
+                            .background(if (isSelected) activeIndicatorColor else Color.Transparent)
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(1.dp, colors.outline, CellSenseTheme.shapes.control)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = if (isSelected) activeIconTint else colors.onSurfaceMuted,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                     Text(
@@ -396,24 +402,24 @@ internal fun CellSenseBottomNavBar(
     }
 }
 
-internal const val DETAIL_SLIDE_DURATION_MS = 300
+internal const val DETAIL_SLIDE_DURATION_MS = CellSenseMotion.DETAIL_SLIDE_MS
 
 internal fun detailPushTransform(durationMs: Int): ContentTransform = ContentTransform(
     targetContentEnter = slideInHorizontally(
-        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = durationMs, easing = CellSenseMotion.EaseOut),
     ) { width -> width },
     initialContentExit = slideOutHorizontally(
-        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = durationMs, easing = CellSenseMotion.EaseOut),
     ) { width -> -width / 4 },
     targetContentZIndex = 1f,
 )
 
 internal fun detailPopTransform(durationMs: Int): ContentTransform = ContentTransform(
     targetContentEnter = slideInHorizontally(
-        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = durationMs, easing = CellSenseMotion.EaseOut),
     ) { width -> -width / 4 },
     initialContentExit = slideOutHorizontally(
-        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = durationMs, easing = CellSenseMotion.EaseOut),
     ) { width -> width },
     targetContentZIndex = 0f,
 )

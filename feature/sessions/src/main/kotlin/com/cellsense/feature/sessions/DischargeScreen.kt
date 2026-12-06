@@ -1,8 +1,11 @@
 package com.cellsense.feature.sessions
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +20,13 @@ import androidx.compose.material.icons.outlined.Battery5Bar
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -31,6 +40,8 @@ import com.cellsense.core.designsystem.components.LabDetailTopBar
 import com.cellsense.core.designsystem.components.LabKeyValueRow
 import com.cellsense.core.designsystem.components.LabLineChart
 import com.cellsense.core.designsystem.components.LabOutlineDivider
+import com.cellsense.core.designsystem.components.LabStatColumn
+import com.cellsense.core.designsystem.components.LabStatSummaryCard
 import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
@@ -38,6 +49,7 @@ import com.cellsense.core.ui.accessibility.sectionHeading
 import com.cellsense.core.ui.format.TelemetryFormatters
 import kotlinx.collections.immutable.persistentListOf
 import java.util.Locale
+import kotlin.math.roundToInt
 import com.cellsense.core.ui.R as UiR
 
 @Composable
@@ -64,7 +76,10 @@ fun DischargeScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = CellSenseTheme.colors
+    val spacing = CellSenseTheme.spacing
     val scrollState = rememberScrollState()
+    var scrubLevelIdx by remember(state.levelPoints) { mutableStateOf<Int?>(null) }
+    var scrubTempIdx by remember(state.tempPoints) { mutableStateOf<Int?>(null) }
 
     Column(
         modifier = modifier
@@ -73,9 +88,9 @@ fun DischargeScreen(
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = spacing.detailMargin)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.detailSectionGap),
     ) {
         LabDetailTopBar(
             title = stringResource(UiR.string.discharge_title),
@@ -107,50 +122,39 @@ fun DischargeScreen(
             )
             Text(
                 text = "${TelemetryFormatters.formatDurationMillis(state.durationMs)} · −${state.droppedPct}%",
-                style = CellSenseTheme.typography.label,
+                style = CellSenseTheme.typography.body,
                 color = colors.onSurfaceMuted,
             )
         }
 
-        // Summary Card (4 rows)
-        LabSurfaceCard(
-            modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
-            contentPadding = 0.dp,
-        ) {
-            LabKeyValueRow(
-                label = stringResource(UiR.string.discharge_used),
-                value = stringResource(
-                    UiR.string.discharge_used_pair,
-                    state.droppedPct,
-                    TelemetryFormatters.formatCapacityMah(state.usedMah),
+        // Key Session Strip
+        LabStatSummaryCard(
+            columns = listOf(
+                LabStatColumn(
+                    label = stringResource(UiR.string.discharge_used),
+                    value = stringResource(
+                        UiR.string.discharge_used_pair,
+                        state.droppedPct,
+                        TelemetryFormatters.formatCapacityMah(state.usedMah),
+                    ),
+                    valueColor = colors.discharge,
                 ),
-            )
-            LabOutlineDivider()
-            LabKeyValueRow(
-                label = stringResource(UiR.string.discharge_drain_rate),
-                value = stringResource(
-                    UiR.string.discharge_rate_pair,
-                    String.format(Locale.US, "%.1f", state.avgDrainPctPerHr),
-                    TelemetryFormatters.formatCurrentMa(state.avgDrainMa, signed = false),
+                LabStatColumn(
+                    label = stringResource(UiR.string.discharge_drain_rate),
+                    value = "${String.format(Locale.US, "%.1f", state.avgDrainPctPerHr)}%/h",
+                    subtitle = TelemetryFormatters.formatCurrentMa(state.avgDrainMa, signed = false),
                 ),
-            )
-            LabOutlineDivider()
-            LabKeyValueRow(
-                label = stringResource(UiR.string.discharge_max_temp),
-                value = TelemetryFormatters.formatTemperature(state.maxTempCelsius, state.tempUnit),
-            )
-            LabOutlineDivider()
-            LabKeyValueRow(
-                label = stringResource(UiR.string.discharge_avg_temp),
-                value = TelemetryFormatters.formatTemperature(state.avgTempCelsius, state.tempUnit),
-            )
-        }
+                LabStatColumn(
+                    label = stringResource(UiR.string.discharge_max_temp),
+                    value = TelemetryFormatters.formatTemperature(state.maxTempCelsius, state.tempUnit),
+                    subtitle = "Avg ${TelemetryFormatters.formatTemperature(state.avgTempCelsius, state.tempUnit)}",
+                ),
+            ),
+        )
 
-        // Screen On Card
+        // Screen On vs Screen Off Breakdown Card
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 0.dp,
         ) {
             LabKeyValueRow(
@@ -176,14 +180,7 @@ fun DischargeScreen(
                     TelemetryFormatters.formatCurrentMa(state.screenOnMa, signed = false),
                 ),
             )
-        }
-
-        // Screen Off Card
-        LabSurfaceCard(
-            modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
-            contentPadding = 0.dp,
-        ) {
+            LabOutlineDivider()
             LabKeyValueRow(
                 label = stringResource(UiR.string.discharge_screen_off),
                 value = TelemetryFormatters.formatDurationMillis(state.screenOffDurationMs),
@@ -209,18 +206,31 @@ fun DischargeScreen(
             )
         }
 
-        // Battery Level Chart Card
+        // Scrubbable Battery Level Chart Card
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 16.dp,
         ) {
-            Text(
-                text = stringResource(UiR.string.discharge_battery_level),
-                style = CellSenseTheme.typography.sectionTitle,
-                color = colors.onSurface,
-                modifier = Modifier.sectionHeading(),
-            )
+            val activeScrubLevel = scrubLevelIdx?.takeIf { it in state.levelPoints.indices }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.discharge_battery_level),
+                    style = CellSenseTheme.typography.sectionTitle,
+                    color = colors.onSurface,
+                    modifier = Modifier.sectionHeading(),
+                )
+                if (activeScrubLevel != null) {
+                    SessionScrubChip(
+                        label = "${state.levelPoints[activeScrubLevel].yValue.roundToInt()}%",
+                        accentColor = colors.positive,
+                        onClear = { scrubLevelIdx = null },
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             LabLineChart(
                 points = state.levelPoints,
@@ -232,25 +242,40 @@ fun DischargeScreen(
                 yAxisPosition = ChartAxisPosition.LEFT,
                 areaFillStyle = ChartAreaFillStyle.VERTICAL_GRADIENT,
                 accessibilityLabel = stringResource(UiR.string.discharge_battery_level),
-                dashedGrid = false,
+                dashedGrid = true,
                 smoothCurve = true,
-                lineWidth = 2.5.dp,
+                lineWidth = 2.4.dp,
                 chartHeight = 148.dp,
+                selectedIndex = activeScrubLevel,
+                onPointScrubbed = { scrubLevelIdx = it },
             )
         }
 
-        // Temperature Chart Card
+        // Scrubbable Temperature Chart Card
         LabSurfaceCard(
             modifier = Modifier.fillMaxWidth(),
-            showBorder = false,
             contentPadding = 16.dp,
         ) {
-            Text(
-                text = stringResource(UiR.string.temperature_title),
-                style = CellSenseTheme.typography.sectionTitle,
-                color = colors.onSurface,
-                modifier = Modifier.sectionHeading(),
-            )
+            val activeScrubTemp = scrubTempIdx?.takeIf { it in state.tempPoints.indices }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.temperature_title),
+                    style = CellSenseTheme.typography.sectionTitle,
+                    color = colors.onSurface,
+                    modifier = Modifier.sectionHeading(),
+                )
+                if (activeScrubTemp != null) {
+                    SessionScrubChip(
+                        label = TelemetryFormatters.formatTemperature(state.tempPoints[activeScrubTemp].yValue, state.tempUnit),
+                        accentColor = colors.discharge,
+                        onClear = { scrubTempIdx = null },
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             LabLineChart(
                 points = state.tempPoints,
@@ -262,16 +287,40 @@ fun DischargeScreen(
                 yAxisPosition = ChartAxisPosition.LEFT,
                 areaFillStyle = ChartAreaFillStyle.VERTICAL_GRADIENT,
                 accessibilityLabel = stringResource(UiR.string.temperature_title),
-                dashedGrid = false,
+                dashedGrid = true,
                 smoothCurve = true,
-                lineWidth = 2.5.dp,
+                lineWidth = 2.4.dp,
                 chartHeight = 136.dp,
+                selectedIndex = activeScrubTemp,
+                onPointScrubbed = { scrubTempIdx = it },
             )
         }
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Composable
+private fun SessionScrubChip(
+    label: String,
+    accentColor: Color,
+    onClear: () -> Unit,
+) {
+    val colors = CellSenseTheme.colors
+    Row(
+        modifier = Modifier
+            .clip(CellSenseTheme.shapes.chip)
+            .background(colors.surfaceRaised)
+            .border(1.dp, colors.outline, CellSenseTheme.shapes.chip)
+            .clickable(onClick = onClear)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, style = CellSenseTheme.typography.labelStrong, color = accentColor)
+        Text(text = "×", style = CellSenseTheme.typography.labelStrong, color = colors.onSurfaceMuted)
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun DischargeScreenPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {

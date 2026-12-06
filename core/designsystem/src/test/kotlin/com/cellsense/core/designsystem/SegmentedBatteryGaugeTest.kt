@@ -22,7 +22,7 @@ class SegmentedBatteryGaugeTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun `charging gauge advances wave animation cleanly without losing progress semantics`() {
+    fun `charging gauge transitions cleanly without losing progress semantics`() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = false) {
@@ -35,8 +35,8 @@ class SegmentedBatteryGaugeTest {
             }
         }
 
+        composeRule.mainClock.advanceTimeBy(220L)
         composeRule.mainClock.advanceTimeBy(450L)
-        composeRule.mainClock.advanceTimeBy(950L)
         composeRule.onNodeWithContentDescription("72%")
             .assertRangeInfoEquals(ProgressBarRangeInfo(72f, 0f..100f, 20))
     }

@@ -1,6 +1,7 @@
 package com.cellsense.core.designsystem.theme
 
 import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -17,9 +18,12 @@ enum class CellSenseThemeMode {
 }
 
 object CellSenseMotion {
-    const val GAUGE_FILL_MS: Int = 600
+    val EaseOut: CubicBezierEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    const val TOGGLE_MS: Int = 160
+    const val GAUGE_FILL_MS: Int = 420
     const val NUMERAL_ROLL_MS: Int = 150
-    const val CHART_DRAW_MS: Int = 400
+    const val CHART_DRAW_MS: Int = 320
+    const val DETAIL_SLIDE_MS: Int = 300
 }
 
 val LocalReducedMotion = staticCompositionLocalOf { false }

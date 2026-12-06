@@ -1,12 +1,16 @@
 package com.cellsense.feature.settings
 
+import android.app.AppOpsManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Process
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -14,11 +18,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
@@ -32,6 +38,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,13 +46,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cellsense.core.designsystem.components.LabKeyValueRow
 import com.cellsense.core.designsystem.components.LabOutlineDivider
+import com.cellsense.core.designsystem.components.LabStatusChip
+import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.components.SegmentedPillBar
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
@@ -118,13 +132,32 @@ fun SettingsScreen(
     onSelectCurrentPolarityMode: (CurrentPolarityMode) -> Unit,
     onClearChargeHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
+    hasUsagePermissionOverride: Boolean? = null,
 ) {
     val colors = CellSenseTheme.colors
     val spacing = CellSenseTheme.spacing
     val prefs = state.preferences
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     var showCapacityDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var usageGranted by remember(hasUsagePermissionOverride) {
+        mutableStateOf(hasUsagePermissionOverride ?: hasUsageStatsAccess(context))
+    }
+
+    if (hasUsagePermissionOverride == null) {
+        DisposableEffect(lifecycleOwner, context) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    usageGranted = hasUsageStatsAccess(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
 
     val langLabels = mapOf(
         AppLanguage.INDONESIAN to stringResource(UiR.string.settings_lang_id),
@@ -161,273 +194,253 @@ fun SettingsScreen(
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .padding(horizontal = spacing.screenMargin)
-            .padding(bottom = 28.dp),
+            .padding(top = 16.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.sectionGap),
     ) {
-        Text(
-            text = stringResource(UiR.string.settings_title),
-            style = CellSenseTheme.typography.screenTitle,
-            color = colors.onSurface,
-            modifier = Modifier
-                .padding(top = 20.dp, bottom = 12.dp)
-                .sectionHeading(),
-        )
-
-        // App Language
-        SettingsControlRow(
-            title = stringResource(UiR.string.settings_language),
-            caption = stringResource(UiR.string.settings_language_caption),
+        // Unified Header Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            SegmentedPillBar(
-                options = AppLanguage.entries,
-                selectedOption = prefs.language,
-                onOptionSelected = onSelectLanguage,
-                labelProvider = { langLabels[it] ?: it.tag },
-                horizontalPadding = 10.dp,
-                compactText = true,
+            Text(
+                text = stringResource(UiR.string.settings_title),
+                style = CellSenseTheme.typography.screenTitle,
+                color = colors.onSurface,
+                modifier = Modifier.sectionHeading(),
+            )
+            LabStatusChip(
+                text = stringResource(
+                    if (prefs.isBackgroundMonitorEnabled) {
+                        UiR.string.settings_monitor_active
+                    } else {
+                        UiR.string.settings_monitor_paused
+                    },
+                ),
+                accentColor = if (prefs.isBackgroundMonitorEnabled) colors.positive else colors.onSurfaceMuted,
             )
         }
-        LabOutlineDivider()
 
-        // Temperature Unit
-        SettingsControlRow(
-            title = stringResource(UiR.string.settings_temp_unit),
-            caption = stringResource(UiR.string.settings_temp_caption),
-        ) {
-            SegmentedPillBar(
-                options = TemperatureUnit.entries,
-                selectedOption = prefs.temperatureUnit,
-                onOptionSelected = onSelectTemperatureUnit,
-                labelProvider = { unitLabels[it] ?: it.name },
-                horizontalPadding = 16.dp,
-            )
-        }
-        LabOutlineDivider()
-
-        // Theme
-        SettingsControlRow(
-            title = stringResource(UiR.string.settings_theme),
-            caption = stringResource(UiR.string.settings_theme_caption),
-        ) {
-            SegmentedPillBar(
-                options = ThemePreference.entries,
-                selectedOption = prefs.theme,
-                onOptionSelected = onSelectTheme,
-                labelProvider = { themeLabels[it] ?: it.name },
-                horizontalPadding = 10.dp,
-                compactText = true,
-            )
-        }
-        LabOutlineDivider()
-
-        // Background Telemetry Monitor
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        // Section 1: Display & Language
+        SettingsSectionGroup(title = stringResource(UiR.string.settings_section_display)) {
+            SettingsStackedControlRow(
+                title = stringResource(UiR.string.settings_language),
+                caption = stringResource(UiR.string.settings_language_caption),
             ) {
-                Text(
-                    text = stringResource(UiR.string.settings_monitor_title),
-                    style = CellSenseTheme.typography.body,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = prefs.isBackgroundMonitorEnabled,
-                    onCheckedChange = onToggleBackgroundMonitor,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.background,
-                        checkedTrackColor = colors.positive,
-                        uncheckedThumbColor = colors.onSurfaceMuted,
-                        uncheckedTrackColor = colors.surface,
-                        uncheckedBorderColor = colors.outline,
-                    ),
+                SegmentedPillBar(
+                    options = AppLanguage.entries,
+                    selectedOption = prefs.language,
+                    onOptionSelected = onSelectLanguage,
+                    labelProvider = { langLabels[it] ?: it.tag },
+                    fillWidth = true,
+                    compactText = true,
                 )
             }
-            Text(
-                text = stringResource(UiR.string.settings_monitor_caption),
-                style = CellSenseTheme.typography.label,
-                color = colors.onSurfaceMuted,
-            )
-        }
-        LabOutlineDivider()
-
-        // Hardware Calibration Section
-        Text(
-            text = stringResource(UiR.string.settings_calibration_section),
-            style = CellSenseTheme.typography.sectionTitle,
-            color = colors.onSurface,
-            modifier = Modifier
-                .padding(top = 24.dp, bottom = 4.dp)
-                .sectionHeading(),
-        )
-
-        // Design Capacity Row (Tap to Edit)
-        val capacityValueText = if (prefs.calibration.designCapacityOverrideMah != null) {
-            TelemetryFormatters.formatCapacityMah(prefs.calibration.effectiveDesignCapacityMah)
-        } else {
-            stringResource(UiR.string.settings_design_capacity_auto, prefs.calibration.detectedDesignCapacityMah)
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = spacing.touchTarget)
-                .clickable { showCapacityDialog = true }
-                .padding(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            LabOutlineDivider()
+            SettingsInlineControlRow(
+                title = stringResource(UiR.string.settings_temp_unit),
+                caption = stringResource(UiR.string.settings_temp_caption),
             ) {
-                Text(
-                    text = stringResource(UiR.string.settings_design_capacity),
-                    style = CellSenseTheme.typography.body,
-                    color = colors.onSurface,
+                SegmentedPillBar(
+                    options = TemperatureUnit.entries,
+                    selectedOption = prefs.temperatureUnit,
+                    onOptionSelected = onSelectTemperatureUnit,
+                    labelProvider = { unitLabels[it] ?: it.name },
+                    horizontalPadding = 16.dp,
                 )
+            }
+            LabOutlineDivider()
+            SettingsStackedControlRow(
+                title = stringResource(UiR.string.settings_theme),
+                caption = stringResource(UiR.string.settings_theme_caption),
+            ) {
+                SegmentedPillBar(
+                    options = ThemePreference.entries,
+                    selectedOption = prefs.theme,
+                    onOptionSelected = onSelectTheme,
+                    labelProvider = { themeLabels[it] ?: it.name },
+                    fillWidth = true,
+                    compactText = true,
+                )
+            }
+        }
+
+        // Section 2: Telemetry & Access
+        SettingsSectionGroup(title = stringResource(UiR.string.settings_section_telemetry)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = capacityValueText,
-                        style = CellSenseTheme.typography.metricCompact,
-                        color = colors.discharge,
+                        text = stringResource(UiR.string.settings_monitor_title),
+                        style = CellSenseTheme.typography.bodyStrong,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = null,
-                        tint = colors.onSurfaceMuted,
+                    Switch(
+                        checked = prefs.isBackgroundMonitorEnabled,
+                        onCheckedChange = onToggleBackgroundMonitor,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.background,
+                            checkedTrackColor = colors.positive,
+                            uncheckedThumbColor = colors.onSurfaceMuted,
+                            uncheckedTrackColor = colors.surfaceRaised,
+                            uncheckedBorderColor = colors.outline,
+                        ),
                     )
                 }
+                Text(
+                    text = stringResource(UiR.string.settings_monitor_caption),
+                    style = CellSenseTheme.typography.label,
+                    color = colors.onSurfaceMuted,
+                )
             }
-            Text(
-                text = stringResource(UiR.string.settings_design_capacity_caption),
-                style = CellSenseTheme.typography.label,
-                color = colors.onSurfaceMuted,
+            LabOutlineDivider()
+            LabKeyValueRow(
+                label = stringResource(UiR.string.settings_usage_access_title),
+                value = stringResource(
+                    if (usageGranted) {
+                        UiR.string.settings_usage_access_granted
+                    } else {
+                        UiR.string.settings_usage_access_required
+                    },
+                ),
+                valueColor = if (usageGranted) colors.positive else colors.discharge,
+                caption = stringResource(UiR.string.settings_usage_access_caption),
+                trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            },
+                        )
+                    }
+                },
             )
         }
-        LabOutlineDivider()
 
-        // Dual-cell multiplier
-        SettingsControlRow(
-            title = stringResource(UiR.string.settings_dual_cell),
-            caption = stringResource(UiR.string.settings_dual_cell_caption),
-        ) {
-            SegmentedPillBar(
-                options = listOf(1, 2),
-                selectedOption = prefs.calibration.dualCellMultiplier,
-                onOptionSelected = onSelectDualCellMultiplier,
-                labelProvider = { dualCellLabels[it] ?: "${it}x" },
-                horizontalPadding = 12.dp,
-                compactText = true,
+        // Section 3: Hardware Calibration
+        SettingsSectionGroup(title = stringResource(UiR.string.settings_calibration_section)) {
+            val capacityValueText = if (prefs.calibration.designCapacityOverrideMah != null) {
+                TelemetryFormatters.formatCapacityMah(prefs.calibration.effectiveDesignCapacityMah)
+            } else {
+                stringResource(UiR.string.settings_design_capacity_auto, prefs.calibration.detectedDesignCapacityMah)
+            }
+            LabKeyValueRow(
+                label = stringResource(UiR.string.settings_design_capacity),
+                value = capacityValueText,
+                valueColor = colors.discharge,
+                caption = stringResource(UiR.string.settings_design_capacity_caption),
+                trailingIcon = Icons.Outlined.Edit,
+                onClick = { showCapacityDialog = true },
             )
+            LabOutlineDivider()
+            SettingsInlineControlRow(
+                title = stringResource(UiR.string.settings_dual_cell),
+                caption = stringResource(UiR.string.settings_dual_cell_caption),
+            ) {
+                SegmentedPillBar(
+                    options = listOf(1, 2),
+                    selectedOption = prefs.calibration.dualCellMultiplier,
+                    onOptionSelected = onSelectDualCellMultiplier,
+                    labelProvider = { dualCellLabels[it] ?: "${it}x" },
+                    horizontalPadding = 14.dp,
+                    compactText = true,
+                )
+            }
+            LabOutlineDivider()
+            SettingsStackedControlRow(
+                title = stringResource(UiR.string.settings_current_scale),
+                caption = stringResource(UiR.string.settings_current_scale_caption),
+            ) {
+                SegmentedPillBar(
+                    options = CurrentScaleMode.entries,
+                    selectedOption = prefs.calibration.currentScaleMode,
+                    onOptionSelected = onSelectCurrentScaleMode,
+                    labelProvider = { scaleLabels[it] ?: it.name },
+                    fillWidth = true,
+                    compactText = true,
+                )
+            }
+            LabOutlineDivider()
+            SettingsStackedControlRow(
+                title = stringResource(UiR.string.settings_current_polarity),
+                caption = stringResource(UiR.string.settings_current_polarity_caption),
+            ) {
+                SegmentedPillBar(
+                    options = CurrentPolarityMode.entries,
+                    selectedOption = prefs.calibration.currentPolarityMode,
+                    onOptionSelected = onSelectCurrentPolarityMode,
+                    labelProvider = { polarityLabels[it] ?: it.name },
+                    fillWidth = true,
+                    compactText = true,
+                )
+            }
         }
-        LabOutlineDivider()
 
-        // Current scale mode
-        SettingsControlRow(
-            title = stringResource(UiR.string.settings_current_scale),
-            caption = stringResource(UiR.string.settings_current_scale_caption),
-        ) {
-            SegmentedPillBar(
-                options = CurrentScaleMode.entries,
-                selectedOption = prefs.calibration.currentScaleMode,
-                onOptionSelected = onSelectCurrentScaleMode,
-                labelProvider = { scaleLabels[it] ?: it.name },
-                horizontalPadding = 10.dp,
-                compactText = true,
-            )
-        }
-        LabOutlineDivider()
-
-        // Current polarity mode
-        SettingsControlRow(
-            title = stringResource(UiR.string.settings_current_polarity),
-            caption = stringResource(UiR.string.settings_current_polarity_caption),
-        ) {
-            SegmentedPillBar(
-                options = CurrentPolarityMode.entries,
-                selectedOption = prefs.calibration.currentPolarityMode,
-                onOptionSelected = onSelectCurrentPolarityMode,
-                labelProvider = { polarityLabels[it] ?: it.name },
-                horizontalPadding = 10.dp,
-                compactText = true,
-            )
-        }
-        LabOutlineDivider()
-
-        // History & Data Section
-        Text(
-            text = stringResource(UiR.string.settings_data_section),
-            style = CellSenseTheme.typography.sectionTitle,
-            color = colors.onSurface,
-            modifier = Modifier
-                .padding(top = 24.dp, bottom = 4.dp)
-                .sectionHeading(),
-        )
-
+        // Section 4: Data & About
         val hasChargeSessions = state.chargeSessionCount > 0
         val countBadgeText = if (hasChargeSessions) {
             stringResource(UiR.string.settings_clear_charge_history_count, state.chargeSessionCount)
         } else {
             stringResource(UiR.string.settings_clear_charge_history_empty)
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = spacing.touchTarget)
-                .clickable(enabled = hasChargeSessions) { showClearHistoryDialog = true }
-                .padding(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        SettingsSectionGroup(title = stringResource(UiR.string.settings_data_section)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = spacing.touchTarget)
+                    .clickable(enabled = hasChargeSessions) { showClearHistoryDialog = true }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = stringResource(UiR.string.settings_clear_charge_history),
-                    style = CellSenseTheme.typography.body,
-                    color = if (hasChargeSessions) colors.negative else colors.onSurfaceMuted,
-                )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = countBadgeText,
-                        style = CellSenseTheme.typography.label,
-                        color = colors.onSurfaceMuted,
+                        text = stringResource(UiR.string.settings_clear_charge_history),
+                        style = CellSenseTheme.typography.bodyStrong,
+                        color = if (hasChargeSessions) colors.negative else colors.onSurfaceMuted,
                     )
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = null,
-                        tint = if (hasChargeSessions) colors.negative else colors.onSurfaceMuted,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = countBadgeText,
+                            style = CellSenseTheme.typography.label,
+                            color = colors.onSurfaceMuted,
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = if (hasChargeSessions) colors.negative else colors.onSurfaceMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
+                Text(
+                    text = stringResource(UiR.string.settings_clear_charge_history_caption),
+                    style = CellSenseTheme.typography.label,
+                    color = colors.onSurfaceMuted,
+                )
             }
-            Text(
-                text = stringResource(UiR.string.settings_clear_charge_history_caption),
-                style = CellSenseTheme.typography.label,
-                color = colors.onSurfaceMuted,
+            LabOutlineDivider()
+            LabKeyValueRow(
+                label = stringResource(UiR.string.app_title),
+                value = "v${state.versionName}",
             )
         }
-        LabOutlineDivider()
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = stringResource(UiR.string.settings_version_footer, state.versionName),
-            style = CellSenseTheme.typography.label,
-            color = colors.onSurfaceMuted,
-        )
     }
 
     if (showCapacityDialog) {
@@ -457,9 +470,29 @@ fun SettingsScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsControlRow(
+private fun SettingsSectionGroup(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = title,
+            style = CellSenseTheme.typography.sectionTitle,
+            color = CellSenseTheme.colors.onSurface,
+            modifier = Modifier.sectionHeading(),
+        )
+        LabSurfaceCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = 0.dp,
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsInlineControlRow(
     title: String,
     caption: String,
     control: @Composable () -> Unit,
@@ -468,19 +501,21 @@ private fun SettingsControlRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        FlowRow(
+        Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = title,
-                style = CellSenseTheme.typography.body,
+                style = CellSenseTheme.typography.bodyStrong,
                 color = colors.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
             )
             control()
         }
@@ -489,6 +524,35 @@ private fun SettingsControlRow(
             style = CellSenseTheme.typography.label,
             color = colors.onSurfaceMuted,
         )
+    }
+}
+
+@Composable
+private fun SettingsStackedControlRow(
+    title: String,
+    caption: String,
+    control: @Composable () -> Unit,
+) {
+    val colors = CellSenseTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = CellSenseTheme.typography.bodyStrong,
+                color = colors.onSurface,
+            )
+            Text(
+                text = caption,
+                style = CellSenseTheme.typography.label,
+                color = colors.onSurfaceMuted,
+            )
+        }
+        control()
     }
 }
 
@@ -610,12 +674,36 @@ private fun ClearChargeHistoryDialog(
     )
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+private fun hasUsageStatsAccess(context: Context): Boolean = runCatching {
+    val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+    val mode = when {
+        Build.VERSION.SDK_INT >= 36 -> appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            context.packageName,
+            context.attributionTag,
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> @Suppress("DEPRECATION") appOps.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            context.packageName,
+        )
+        else -> @Suppress("DEPRECATION") appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            context.packageName,
+        )
+    }
+    mode == AppOpsManager.MODE_ALLOWED
+}.getOrDefault(false)
+
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun SettingsScreenPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
         SettingsScreen(
-            state = SettingsUiState(preferences = UserPreferences()),
+            state = SettingsUiState(preferences = UserPreferences(), chargeSessionCount = 4),
+            hasUsagePermissionOverride = true,
             onSelectLanguage = {},
             onSelectTemperatureUnit = {},
             onSelectTheme = {},
