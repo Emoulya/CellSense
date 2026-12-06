@@ -1,5 +1,7 @@
 package com.cellsense.core.designsystem.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +32,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.cellsense.core.designsystem.theme.CellSenseMotion
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 
@@ -85,30 +94,6 @@ fun LabSurfaceCard(
 }
 
 @Composable
-fun LabIconBadge(
-    icon: ImageVector,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    size: Dp = 36.dp,
-    iconSize: Dp = 18.dp,
-) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CellSenseTheme.shapes.tile)
-            .background(tint.copy(alpha = 0.15f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(iconSize),
-        )
-    }
-}
-
-@Composable
 fun LabStatusChip(
     text: String,
     accentColor: Color,
@@ -116,12 +101,13 @@ fun LabStatusChip(
     leadingIcon: ImageVector? = null,
     showDot: Boolean = leadingIcon == null,
 ) {
+    val colors = CellSenseTheme.colors
     Row(
         modifier = modifier
             .height(28.dp)
             .clip(CellSenseTheme.shapes.chip)
-            .background(accentColor.copy(alpha = 0.10f))
-            .border(1.dp, accentColor.copy(alpha = 0.35f), CellSenseTheme.shapes.chip)
+            .background(accentColor.copy(alpha = if (colors.isDark) 0.12f else 0.08f))
+            .border(1.dp, accentColor.copy(alpha = 0.28f), CellSenseTheme.shapes.chip)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -143,7 +129,7 @@ fun LabStatusChip(
         }
         Text(
             text = text,
-            style = CellSenseTheme.typography.label,
+            style = CellSenseTheme.typography.labelStrong,
             color = accentColor,
             maxLines = 1,
         )
@@ -157,6 +143,7 @@ fun LabHeaderChip(
     onClick: () -> Unit,
     accessibilityLabel: String,
     modifier: Modifier = Modifier,
+    statusDotColor: Color? = null,
 ) {
     val colors = CellSenseTheme.colors
     Surface(
@@ -171,15 +158,23 @@ fun LabHeaderChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (statusDotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(statusDotColor),
+                )
+            }
             Icon(
                 imageVector = icon,
                 contentDescription = accessibilityLabel,
                 tint = colors.onSurfaceMuted,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
             Text(
                 text = text,
-                style = CellSenseTheme.typography.unit,
+                style = CellSenseTheme.typography.unitStrong,
                 color = colors.onSurface,
                 maxLines = 1,
             )
@@ -199,10 +194,10 @@ fun LabBannerCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(CellSenseTheme.shapes.panel)
-            .background(accentColor.copy(alpha = if (colors.isDark) 0.15f else 0.10f))
-            .border(1.dp, accentColor.copy(alpha = 0.25f), CellSenseTheme.shapes.panel)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clip(CellSenseTheme.shapes.tile)
+            .background(colors.surface)
+            .border(1.dp, accentColor.copy(alpha = 0.25f), CellSenseTheme.shapes.tile)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = if (isMultiline) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -212,7 +207,7 @@ fun LabBannerCard(
             tint = accentColor,
             modifier = Modifier
                 .padding(top = if (isMultiline) 2.dp else 0.dp)
-                .size(20.dp),
+                .size(18.dp),
         )
         Text(
             text = text,
@@ -227,18 +222,23 @@ data class LabStatColumn(
     val label: String,
     val value: String,
     val valueColor: Color? = null,
+    val subtitle: String? = null,
+    val onClick: (() -> Unit)? = null,
 )
 
 @Composable
 fun LabStatSummaryCard(
     columns: List<LabStatColumn>,
     modifier: Modifier = Modifier,
+    showBorder: Boolean = true,
 ) {
     val colors = CellSenseTheme.colors
+    val border = if (showBorder) BorderStroke(CellSenseTheme.spacing.divider, colors.outline) else null
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = CellSenseTheme.shapes.panel,
         color = colors.surface,
+        border = border,
     ) {
         Row(
             modifier = Modifier
@@ -246,12 +246,20 @@ fun LabStatSummaryCard(
                 .height(IntrinsicSize.Min),
         ) {
             columns.forEachIndexed { index, column ->
+                val clickableMod = if (column.onClick != null) {
+                    Modifier.clickable(role = Role.Button, onClick = column.onClick)
+                } else {
+                    Modifier
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(16.dp),
+                        .fillMaxHeight()
+                        .defaultMinSize(minHeight = CellSenseTheme.spacing.touchTarget)
+                        .then(clickableMod)
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
                     Text(
                         text = column.label,
@@ -266,7 +274,18 @@ fun LabStatSummaryCard(
                         color = column.valueColor ?: colors.onSurface,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (!column.subtitle.isNullOrBlank()) {
+                        Text(
+                            text = column.subtitle,
+                            style = CellSenseTheme.typography.label,
+                            color = colors.onSurfaceMuted,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (index < columns.lastIndex) {
                     Box(
@@ -287,25 +306,67 @@ fun LabKeyValueRow(
     value: String,
     modifier: Modifier = Modifier,
     isTitleRow: Boolean = false,
+    caption: String? = null,
+    labelColor: Color? = null,
+    valueColor: Color? = null,
+    trailingIcon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = CellSenseTheme.colors
-    Row(
-        modifier = modifier
+    val isInteractive = onClick != null
+    val rowMod = if (onClick != null) {
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .defaultMinSize(minHeight = CellSenseTheme.spacing.touchTarget)
+            .clickable(onClick = onClick)
+    } else {
+        modifier.fillMaxWidth()
+    }
+    Column(
+        modifier = rowMod.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = label,
-            style = if (isTitleRow) CellSenseTheme.typography.sectionTitle else CellSenseTheme.typography.body,
-            color = if (isTitleRow) colors.onSurface else colors.onSurfaceMuted,
-        )
-        Text(
-            text = value,
-            style = if (isTitleRow) CellSenseTheme.typography.body else CellSenseTheme.typography.metricCompact,
-            color = if (isTitleRow) colors.onSurfaceMuted else colors.onSurface,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = when {
+                    isTitleRow -> CellSenseTheme.typography.sectionTitle
+                    isInteractive -> CellSenseTheme.typography.bodyStrong
+                    else -> CellSenseTheme.typography.body
+                },
+                color = labelColor ?: if (isTitleRow || isInteractive) colors.onSurface else colors.onSurfaceMuted,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = value,
+                    style = if (isTitleRow) CellSenseTheme.typography.body else CellSenseTheme.typography.metricCompact,
+                    color = valueColor ?: if (isTitleRow) colors.onSurfaceMuted else colors.onSurface,
+                )
+                if (trailingIcon != null) {
+                    Icon(
+                        imageVector = trailingIcon,
+                        contentDescription = null,
+                        tint = colors.onSurfaceMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        if (!caption.isNullOrBlank()) {
+            Text(
+                text = caption,
+                style = CellSenseTheme.typography.label,
+                color = colors.onSurfaceMuted,
+            )
+        }
     }
 }
 
@@ -361,35 +422,66 @@ fun LabDetailTopBar(
     }
 }
 
+/**
+ * Expandable technical reference note, collapsed by default so telemetry data stays front and center.
+ */
 @Composable
-fun LabEducationalCard(
+fun LabExpandableNoteCard(
+    title: String,
     body: String,
     modifier: Modifier = Modifier,
-    title: String? = null,
+    initiallyExpanded: Boolean = false,
 ) {
     val colors = CellSenseTheme.colors
+    val reducedMotion = CellSenseTheme.isReducedMotion
+    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
+
     LabSurfaceCard(
-        modifier = modifier.fillMaxWidth(),
-        showBorder = false,
-        contentPadding = 16.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else CellSenseMotion.TOGGLE_MS,
+                    easing = CellSenseMotion.EaseOut,
+                ),
+            ),
+        contentPadding = 0.dp,
     ) {
-        if (title != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = CellSenseTheme.spacing.touchTarget)
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = title,
-                style = CellSenseTheme.typography.sectionTitle,
+                style = CellSenseTheme.typography.bodyStrong,
                 color = colors.onSurface,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = colors.onSurfaceMuted,
+                modifier = Modifier.size(20.dp),
             )
         }
-        Text(
-            text = body,
-            style = CellSenseTheme.typography.body,
-            color = colors.onSurfaceMuted,
-        )
+        if (expanded) {
+            LabOutlineDivider()
+            Text(
+                text = body,
+                style = CellSenseTheme.typography.body,
+                color = colors.onSurfaceMuted,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun LabStatSummaryCardPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {

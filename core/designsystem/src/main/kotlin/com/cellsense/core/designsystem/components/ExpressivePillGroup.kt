@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,11 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -33,9 +29,8 @@ import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 
 /**
- * Compact segmented control wrapped in a single rounded border container.
- * Used for History ("7 days" | "1 month"), Usage ("By battery" | "By time"),
- * and Settings ("Bahasa Indonesia" | "English", "°C" | "°F", "System" | "Dark" | "Light").
+ * Compact geometric segmented control wrapped in a hairline tile container.
+ * Used for period selection ("7 days" | "1 month"), sorting, and Settings controls.
  */
 @Composable
 fun <T> SegmentedPillBar(
@@ -45,17 +40,21 @@ fun <T> SegmentedPillBar(
     labelProvider: (T) -> String,
     modifier: Modifier = Modifier,
     pillHeight: Dp = 32.dp,
-    horizontalPadding: Dp = 14.dp,
+    horizontalPadding: Dp = 12.dp,
     compactText: Boolean = false,
+    fillWidth: Boolean = false,
 ) {
     val colors = CellSenseTheme.colors
+    val shapes = CellSenseTheme.shapes
     Row(
         modifier = modifier
-            .clip(CellSenseTheme.shapes.chip)
-            .background(colors.surface)
-            .border(1.dp, colors.outline, CellSenseTheme.shapes.chip)
-            .padding(4.dp),
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .clip(shapes.tile)
+            .background(colors.background.copy(alpha = if (colors.isDark) 0.55f else 0.7f))
+            .border(1.dp, colors.outline, shapes.tile)
+            .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEach { option ->
             val isSelected = option == selectedOption
@@ -67,9 +66,17 @@ fun <T> SegmentedPillBar(
             }
             Box(
                 modifier = Modifier
+                    .then(if (fillWidth) Modifier.weight(1f) else Modifier)
                     .height(pillHeight)
-                    .clip(CellSenseTheme.shapes.chip)
+                    .clip(shapes.control)
                     .background(if (isSelected) colors.surfaceRaised else Color.Transparent)
+                    .then(
+                        if (isSelected) {
+                            Modifier.border(1.dp, colors.outline, shapes.control)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .clickable(
                         role = Role.RadioButton,
                         onClick = { onOptionSelected(option) },
@@ -85,6 +92,7 @@ fun <T> SegmentedPillBar(
                     style = textStyle,
                     color = if (isSelected) colors.onSurface else colors.onSurfaceMuted,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -92,7 +100,7 @@ fun <T> SegmentedPillBar(
 }
 
 /**
- * Filter chip row used on History ("Level", "Power", "Temperature").
+ * Filter tab strip for metric switching (e.g. History "Level | Power | Temperature").
  */
 @Composable
 fun <T> FilterChipRow(
@@ -103,6 +111,7 @@ fun <T> FilterChipRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = CellSenseTheme.colors
+    val shapes = CellSenseTheme.shapes
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -113,9 +122,12 @@ fun <T> FilterChipRow(
             Surface(
                 onClick = { onOptionSelected(option) },
                 modifier = Modifier.defaultMinSize(minHeight = 32.dp),
-                shape = CellSenseTheme.shapes.chip,
+                shape = shapes.control,
                 color = if (isSelected) colors.surfaceRaised else Color.Transparent,
-                border = BorderStroke(1.dp, colors.outline),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isSelected) colors.onSurfaceMuted.copy(alpha = 0.5f) else colors.outline,
+                ),
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -126,6 +138,7 @@ fun <T> FilterChipRow(
                         style = if (isSelected) CellSenseTheme.typography.unitStrong else CellSenseTheme.typography.unit,
                         color = if (isSelected) colors.onSurface else colors.onSurfaceMuted,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -134,10 +147,8 @@ fun <T> FilterChipRow(
 }
 
 /**
- * Material 3 Expressive segmented pill group matching the Stitch detail screens:
- * - Active pill uses a full CircleShape (`surfaceRaised`, no outline).
- * - Inactive outer pills use half-pill outer corners + 12.dp inner corners (`outline` border).
- * - Inactive inner pills use 12.dp corners (`outline` border).
+ * Equal-width geometric segmented row for time windows ("1m", "10m", "1h", "6h")
+ * and mode switching ("Charging" | "Discharging").
  */
 @Composable
 fun <T> ExpressiveSegmentedPillRow(
@@ -147,65 +158,19 @@ fun <T> ExpressiveSegmentedPillRow(
     labelProvider: (T) -> String,
     modifier: Modifier = Modifier,
 ) {
-    val colors = CellSenseTheme.colors
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        options.forEachIndexed { index, option ->
-            val isSelected = option == selectedOption
-            val shape: Shape = when {
-                isSelected -> CircleShape
-                index == 0 -> RoundedCornerShape(
-                    topStart = 50.dp,
-                    bottomStart = 50.dp,
-                    topEnd = 12.dp,
-                    bottomEnd = 12.dp,
-                )
-                index == options.lastIndex -> RoundedCornerShape(
-                    topStart = 12.dp,
-                    bottomStart = 12.dp,
-                    topEnd = 50.dp,
-                    bottomEnd = 50.dp,
-                )
-                else -> RoundedCornerShape(12.dp)
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .clip(shape)
-                    .background(if (isSelected) colors.surfaceRaised else Color.Transparent)
-                    .then(
-                        if (isSelected) {
-                            Modifier
-                        } else {
-                            Modifier.border(1.dp, colors.outline, shape)
-                        },
-                    )
-                    .clickable(
-                        role = Role.RadioButton,
-                        onClick = { onOptionSelected(option) },
-                    )
-                    .semantics {
-                        selected = isSelected
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = labelProvider(option),
-                    style = if (isSelected) CellSenseTheme.typography.unitStrong else CellSenseTheme.typography.unit,
-                    color = if (isSelected) colors.onSurface else colors.onSurfaceMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
+    SegmentedPillBar(
+        options = options,
+        selectedOption = selectedOption,
+        onOptionSelected = onOptionSelected,
+        labelProvider = labelProvider,
+        modifier = modifier,
+        pillHeight = 36.dp,
+        horizontalPadding = 8.dp,
+        fillWidth = true,
+    )
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun ExpressivePillRowPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {

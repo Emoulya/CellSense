@@ -7,6 +7,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.cellsense.core.designsystem.R
 
@@ -24,23 +25,25 @@ val InstrumentSansFontFamily = FontFamily(
 data class CellSenseTypography(
     val heroNumeral: TextStyle = TextStyle(
         fontFamily = BarlowSemiCondensedFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 96.sp,
-        lineHeight = 96.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 80.sp,
+        lineHeight = 80.sp,
+        letterSpacing = (-0.025).em,
         fontFeatureSettings = "tnum",
     ),
     val readoutNumeral: TextStyle = TextStyle(
         fontFamily = BarlowSemiCondensedFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
+        fontSize = 30.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.01).em,
         fontFeatureSettings = "tnum",
     ),
     val metricNumeral: TextStyle = TextStyle(
         fontFamily = BarlowSemiCondensedFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 24.sp,
-        lineHeight = 28.sp,
+        fontSize = 22.sp,
+        lineHeight = 26.sp,
         fontFeatureSettings = "tnum",
     ),
     val metricCompact: TextStyle = TextStyle(
@@ -53,22 +56,23 @@ data class CellSenseTypography(
     val unit: TextStyle = TextStyle(
         fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         lineHeight = 18.sp,
         fontFeatureSettings = "tnum",
     ),
     val unitStrong: TextStyle = TextStyle(
         fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         lineHeight = 18.sp,
         fontFeatureSettings = "tnum",
     ),
     val screenTitle: TextStyle = TextStyle(
         fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.01).em,
     ),
     val sectionTitle: TextStyle = TextStyle(
         fontFamily = InstrumentSansFontFamily,
@@ -79,20 +83,21 @@ data class CellSenseTypography(
     val body: TextStyle = TextStyle(
         fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     val bodyStrong: TextStyle = TextStyle(
         fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     val label: TextStyle = TextStyle(
         fontFamily = InstrumentSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
+        letterSpacing = 0.01.em,
         fontFeatureSettings = "tnum",
     ),
     val labelStrong: TextStyle = TextStyle(
@@ -100,6 +105,7 @@ data class CellSenseTypography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
+        letterSpacing = 0.01.em,
         fontFeatureSettings = "tnum",
     ),
 )

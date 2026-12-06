@@ -1,28 +1,28 @@
 package com.cellsense.core.designsystem.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,13 +44,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.cellsense.core.designsystem.theme.CellSenseMotion
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 import kotlinx.collections.immutable.ImmutableList
@@ -90,8 +90,8 @@ enum class ChartAreaFillStyle {
 }
 
 /**
- * High-performance Canvas line/area chart matching Stitch laboratory plots.
- * Pre-measures text layouts and reuses Path instances to avoid allocations during draw.
+ * High-performance Canvas line/area chart with zero-allocation point buffers, optional touch
+ * scrubbing cursor, dashed cursor guideline, and live endpoint readout.
  */
 @Composable
 fun LabLineChart(
@@ -114,6 +114,7 @@ fun LabLineChart(
     endpointBadgeText: String? = null,
     markerPointLabel: String? = null,
     smoothCurve: Boolean = true,
+    selectedIndex: Int? = null,
     onPointScrubbed: ((Int?) -> Unit)? = null,
 ) {
     val colors = CellSenseTheme.colors
@@ -127,6 +128,8 @@ fun LabLineChart(
     val linePath = remember { Path() }
     val areaPath = remember { Path() }
     val tailPath = remember { Path() }
+    val mappedBuffer = remember { ArrayList<Offset>(128) }
+    val tailBuffer = remember { ArrayList<Offset>(64) }
 
     val yMeasured = remember(yLabels, labelStyle, colors.onSurfaceMuted) {
         yLabels.map { textMeasurer.measure(it, labelStyle.copy(color = colors.onSurfaceMuted)) }
@@ -146,52 +149,13 @@ fun LabLineChart(
     }
 
     val interactionModifier = if (onPointScrubbed != null && points.isNotEmpty()) {
-        Modifier
-            .pointerInput(points, yAxisPosition, maxYLabelWidthPx) {
-                val axisPadPx = 8.dp.toPx()
-                val edgePadPx = 8.dp.toPx()
-                val plotLeft = if (yAxisPosition == ChartAxisPosition.LEFT && maxYLabelWidthPx > 0f) {
-                    maxYLabelWidthPx + axisPadPx
-                } else {
-                    edgePadPx
-                }
-                val plotRight = (
-                    if (yAxisPosition == ChartAxisPosition.RIGHT && maxYLabelWidthPx > 0f) {
-                        size.width - maxYLabelWidthPx - axisPadPx
-                    } else {
-                        size.width - edgePadPx
-                    }
-                    ).coerceAtLeast(plotLeft + 10f)
-                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
-                detectTapGestures { offset ->
-                    val fraction = ((offset.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
-                    onPointScrubbed(findNearestPointIndex(points, fraction))
-                }
-            }
-            .pointerInput(points, yAxisPosition, maxYLabelWidthPx) {
-                val axisPadPx = 8.dp.toPx()
-                val edgePadPx = 8.dp.toPx()
-                val plotLeft = if (yAxisPosition == ChartAxisPosition.LEFT && maxYLabelWidthPx > 0f) {
-                    maxYLabelWidthPx + axisPadPx
-                } else {
-                    edgePadPx
-                }
-                val plotRight = (
-                    if (yAxisPosition == ChartAxisPosition.RIGHT && maxYLabelWidthPx > 0f) {
-                        size.width - maxYLabelWidthPx - axisPadPx
-                    } else {
-                        size.width - edgePadPx
-                    }
-                    ).coerceAtLeast(plotLeft + 10f)
-                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
-                detectHorizontalDragGestures(
-                    onDragEnd = { onPointScrubbed(null) },
-                    onDragCancel = { onPointScrubbed(null) },
-                ) { change, _ ->
-                    val fraction = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
-                    onPointScrubbed(findNearestPointIndex(points, fraction))
-                }
-            }
+        Modifier.chartScrubPointerInput(
+            points = points,
+            selectedIndex = selectedIndex,
+            yAxisPosition = yAxisPosition,
+            maxYLabelWidthPx = maxYLabelWidthPx,
+            onPointScrubbed = onPointScrubbed,
+        )
     } else {
         Modifier
     }
@@ -206,26 +170,16 @@ fun LabLineChart(
         val axisPadPx = with(density) { 8.dp.toPx() }
         val topPad = with(density) { 12.dp.toPx() }
         val bottomPad = with(density) { 24.dp.toPx() }
-        val leftPad = if (yAxisPosition == ChartAxisPosition.LEFT && maxYLabelWidthPx > 0f) {
-            maxYLabelWidthPx + axisPadPx
-        } else {
-            with(density) { 8.dp.toPx() }
-        }
-        val rightPad = if (yAxisPosition == ChartAxisPosition.RIGHT && maxYLabelWidthPx > 0f) {
-            size.width - maxYLabelWidthPx - axisPadPx
-        } else {
-            size.width - with(density) { 8.dp.toPx() }
-        }
-
-        val plotLeft = leftPad
-        val plotRight = rightPad.coerceAtLeast(plotLeft + 10f)
+        val edgePadPx = with(density) { 8.dp.toPx() }
+        val plotLeft = resolvePlotLeft(yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx)
+        val plotRight = resolvePlotRight(size.width, yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx, plotLeft)
         val plotTop = topPad
         val plotBottom = (size.height - bottomPad).coerceAtLeast(plotTop + 10f)
         val plotWidth = plotRight - plotLeft
         val plotHeight = plotBottom - plotTop
 
         val gridCount = yLabels.size.coerceAtLeast(2)
-        val gridAlpha = if (dashedGrid) 0.25f else 0.40f
+        val gridAlpha = if (dashedGrid) 0.35f else 0.45f
         val gridColor = colors.outline.copy(alpha = gridAlpha)
         val gridStrokePx = with(density) { 1.dp.toPx() }
 
@@ -243,7 +197,7 @@ fun LabLineChart(
 
         if (showVerticalGrid && xMeasured.size > 1) {
             val vCount = xMeasured.size
-            val vColor = colors.outline.copy(alpha = 0.22f)
+            val vColor = colors.outline.copy(alpha = 0.28f)
             for (i in 0 until vCount) {
                 val x = plotLeft + (i.toFloat() / (vCount - 1)) * plotWidth
                 drawLine(
@@ -256,53 +210,19 @@ fun LabLineChart(
             }
         }
 
-        // Draw Y-axis labels
-        yMeasured.forEachIndexed { index, layout ->
-            val fraction = index.toFloat() / (yMeasured.size - 1).coerceAtLeast(1)
-            val yCenter = plotTop + fraction * plotHeight
-            val yText = (yCenter - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height)
-            val xText = if (yAxisPosition == ChartAxisPosition.LEFT) {
-                (plotLeft - axisPadPx - layout.size.width).coerceAtLeast(0f)
-            } else {
-                (size.width - layout.size.width).coerceAtLeast(plotRight + 4f)
-            }
-            drawText(layout, topLeft = Offset(xText, yText))
-        }
-
-        // Draw X-axis labels
-        if (xMeasured.isNotEmpty()) {
-            val xLabelY = plotBottom + with(density) { 6.dp.toPx() }
-            xMeasured.forEachIndexed { index, layout ->
-                val frac = if (xMeasured.size == 1) 0f else index.toFloat() / (xMeasured.size - 1)
-                val rawX = plotLeft + frac * plotWidth
-                val xPos = when {
-                    xMeasured.size <= 3 && index == 0 -> rawX
-                    xMeasured.size <= 3 && index == xMeasured.lastIndex -> rawX - layout.size.width
-                    else -> (rawX - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width)
-                }
-                drawText(layout, topLeft = Offset(xPos, xLabelY))
-            }
-        }
+        drawYAxisLabels(yMeasured, yAxisPosition, plotLeft, plotRight, plotTop, plotHeight, axisPadPx, size.width, size.height)
+        drawXAxisLabels(xMeasured, plotLeft, plotWidth, plotBottom + with(density) { 6.dp.toPx() }, size.width)
 
         if (points.isEmpty()) return@Canvas
 
-        val rangeSpan = (yMax - yMin).takeIf { it > 0.0001f } ?: 1f
-        fun toOffset(p: ChartPoint): Offset {
-            val x = plotLeft + p.xFraction.coerceIn(0f, 1f) * plotWidth
-            val normY = ((p.yValue - yMin) / rangeSpan).coerceIn(0f, 1f)
-            val y = plotBottom - normY * plotHeight
-            return Offset(x, y)
-        }
+        mapPointsInPlace(points, plotLeft, plotWidth, plotBottom, plotHeight, yMin, yMax, mappedBuffer)
+        buildCurvePath(linePath, mappedBuffer, smoothCurve)
 
-        val mapped = points.map(::toOffset)
-        buildCurvePath(linePath, mapped, smoothCurve)
-
-        // Area fill
-        if (areaFillStyle != ChartAreaFillStyle.NONE && mapped.size >= 2) {
+        if (areaFillStyle != ChartAreaFillStyle.NONE && mappedBuffer.size >= 2) {
             areaPath.reset()
             areaPath.addPath(linePath)
-            areaPath.lineTo(mapped.last().x, plotBottom)
-            areaPath.lineTo(mapped.first().x, plotBottom)
+            areaPath.lineTo(mappedBuffer.last().x, plotBottom)
+            areaPath.lineTo(mappedBuffer.first().x, plotBottom)
             areaPath.close()
 
             when (areaFillStyle) {
@@ -313,10 +233,7 @@ fun LabLineChart(
                     drawPath(
                         areaPath,
                         brush = Brush.verticalGradient(
-                            colors = listOf(
-                                lineColor.copy(alpha = 0.22f),
-                                lineColor.copy(alpha = 0.0f),
-                            ),
+                            colors = listOf(lineColor.copy(alpha = 0.20f), lineColor.copy(alpha = 0.0f)),
                             startY = plotTop,
                             endY = plotBottom,
                         ),
@@ -326,10 +243,9 @@ fun LabLineChart(
             }
         }
 
-        // Projected dashed tail
         if (projectedTail.size >= 2) {
-            val tailMapped = projectedTail.map(::toOffset)
-            buildCurvePath(tailPath, tailMapped, smoothCurve)
+            mapPointsInPlace(projectedTail, plotLeft, plotWidth, plotBottom, plotHeight, yMin, yMax, tailBuffer)
+            buildCurvePath(tailPath, tailBuffer, smoothCurve)
             drawPath(
                 path = tailPath,
                 color = lineColor.copy(alpha = 0.35f),
@@ -341,7 +257,6 @@ fun LabLineChart(
             )
         }
 
-        // Main stroke
         drawPath(
             path = linePath,
             color = lineColor,
@@ -352,49 +267,53 @@ fun LabLineChart(
             ),
         )
 
-        // Endpoint dot + badge or marker label
-        if (showEndpointDot && mapped.isNotEmpty()) {
-            val last = mapped.last()
-            val dotRadius = with(density) { 4.5.dp.toPx() }
-            drawCircle(color = lineColor, radius = dotRadius, center = last)
+        val validSelected = selectedIndex?.takeIf { it in mappedBuffer.indices }
+        if (validSelected != null) {
+            drawScrubHighlight(
+                point = mappedBuffer[validSelected],
+                plotTop = plotTop,
+                plotBottom = plotBottom,
+                cursorColor = colors.onSurfaceMuted.copy(alpha = 0.6f),
+                dotColor = lineColor,
+                dashEffect = dashEffect,
+                strokeWidthPx = gridStrokePx,
+                haloRadiusPx = with(density) { 8.dp.toPx() },
+                dotRadiusPx = with(density) { 4.2.dp.toPx() },
+            )
+            if (endpointBadgeMeasured != null) {
+                drawFloatingBadge(
+                    badgeMeasured = endpointBadgeMeasured,
+                    anchor = mappedBuffer[validSelected],
+                    plotLeft = plotLeft,
+                    plotRight = plotRight,
+                    plotTop = plotTop,
+                    plotBottom = plotBottom,
+                    plotHeight = plotHeight,
+                    surfaceColor = colors.surfaceRaised,
+                    outlineColor = colors.outline,
+                )
+            }
+        } else if (showEndpointDot && mappedBuffer.isNotEmpty()) {
+            val last = mappedBuffer.last()
+            drawCircle(color = lineColor, radius = with(density) { 4.2.dp.toPx() }, center = last)
 
             if (markerMeasured != null) {
-                val mx = (last.x - markerMeasured.size.width / 2f)
-                    .coerceIn(plotLeft, plotRight - markerMeasured.size.width)
-                val my = (last.y - markerMeasured.size.height - with(density) { 8.dp.toPx() })
-                    .coerceAtLeast(0f)
+                val mx = (last.x - markerMeasured.size.width / 2f).coerceIn(plotLeft, plotRight - markerMeasured.size.width)
+                val my = (last.y - markerMeasured.size.height - with(density) { 8.dp.toPx() }).coerceAtLeast(0f)
                 drawText(markerMeasured, topLeft = Offset(mx, my))
             }
 
             if (endpointBadgeMeasured != null) {
-                val padH = with(density) { 8.dp.toPx() }
-                val padV = with(density) { 4.dp.toPx() }
-                val badgeW = endpointBadgeMeasured.size.width + padH * 2
-                val badgeH = endpointBadgeMeasured.size.height + padV * 2
-                val badgeX = (last.x - badgeW - with(density) { 6.dp.toPx() })
-                    .coerceIn(plotLeft, plotRight - badgeW)
-                val placeAbove = last.y > (plotTop + plotHeight * 0.65f)
-                val badgeY = if (placeAbove) {
-                    (last.y - badgeH - with(density) { 10.dp.toPx() }).coerceAtLeast(plotTop)
-                } else {
-                    (last.y + with(density) { 10.dp.toPx() }).coerceAtMost(plotBottom - badgeH)
-                }
-                drawRoundRect(
-                    color = colors.surfaceRaised,
-                    topLeft = Offset(badgeX, badgeY),
-                    size = Size(badgeW, badgeH),
-                    cornerRadius = CornerRadius(badgeH / 2f, badgeH / 2f),
-                )
-                drawRoundRect(
-                    color = colors.outline,
-                    topLeft = Offset(badgeX, badgeY),
-                    size = Size(badgeW, badgeH),
-                    cornerRadius = CornerRadius(badgeH / 2f, badgeH / 2f),
-                    style = Stroke(width = with(density) { 1.dp.toPx() }),
-                )
-                drawText(
-                    endpointBadgeMeasured,
-                    topLeft = Offset(badgeX + padH, badgeY + padV),
+                drawFloatingBadge(
+                    badgeMeasured = endpointBadgeMeasured,
+                    anchor = last,
+                    plotLeft = plotLeft,
+                    plotRight = plotRight,
+                    plotTop = plotTop,
+                    plotBottom = plotBottom,
+                    plotHeight = plotHeight,
+                    surfaceColor = colors.surfaceRaised,
+                    outlineColor = colors.outline,
                 )
             }
         }
@@ -403,7 +322,7 @@ fun LabLineChart(
 
 /**
  * Dual-axis chart for Home Charging Profile (Fast / Taper / Trickle)
- * and Discharge Profile (Active / Mixed / Standby).
+ * and Discharge Profile (Active / Mixed / Standby), with optional touch scrubbing.
  */
 @Composable
 fun DualAxisProfileChart(
@@ -421,14 +340,19 @@ fun DualAxisProfileChart(
     accessibilityLabel: String,
     modifier: Modifier = Modifier,
     chartHeight: Dp = 144.dp,
+    selectedIndex: Int? = null,
+    onPointScrubbed: ((Int?) -> Unit)? = null,
 ) {
     val colors = CellSenseTheme.colors
     val labelStyle = CellSenseTheme.typography.label
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
 
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
     val primaryPath = remember { Path() }
     val secondaryPath = remember { Path() }
+    val priBuffer = remember { ArrayList<Offset>(128) }
+    val secBuffer = remember { ArrayList<Offset>(128) }
 
     val leftMeasured = remember(leftAxisLabels, labelStyle, colors.onSurfaceMuted) {
         leftAxisLabels.map { textMeasurer.measure(it, labelStyle.copy(color = colors.onSurfaceMuted)) }
@@ -446,10 +370,39 @@ fun DualAxisProfileChart(
     val leftWidth = remember(leftMeasured) { leftMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f }
     val rightWidth = remember(rightMeasured) { rightMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f }
 
+    val pointerMod = if (onPointScrubbed != null && primaryPoints.isNotEmpty()) {
+        Modifier
+            .pointerInput(primaryPoints, selectedIndex, leftWidth, rightWidth) {
+                val axisPad = 8.dp.toPx()
+                val plotLeft = leftWidth + axisPad
+                val plotRight = (size.width - rightWidth - axisPad).coerceAtLeast(plotLeft + 20f)
+                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
+                detectTapGestures { offset ->
+                    val frac = ((offset.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
+                    val nearest = findNearestPointIndex(primaryPoints, frac)
+                    onPointScrubbed(if (selectedIndex == nearest) null else nearest)
+                }
+            }
+            .pointerInput(primaryPoints, leftWidth, rightWidth) {
+                val axisPad = 8.dp.toPx()
+                val plotLeft = leftWidth + axisPad
+                val plotRight = (size.width - rightWidth - axisPad).coerceAtLeast(plotLeft + 20f)
+                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val frac = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
+                    onPointScrubbed(findNearestPointIndex(primaryPoints, frac))
+                }
+            }
+    } else {
+        Modifier
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(chartHeight)
+            .then(pointerMod)
             .semantics { contentDescription = accessibilityLabel },
     ) {
         val axisPad = with(density) { 8.dp.toPx() }
@@ -462,25 +415,22 @@ fun DualAxisProfileChart(
         val plotWidth = plotRight - plotLeft
         val plotHeight = plotBottom - plotTop
 
-        val gridColor = colors.outline.copy(alpha = 0.40f)
+        val gridColor = colors.outline.copy(alpha = 0.45f)
         val stroke1dp = with(density) { 1.dp.toPx() }
         for (i in 0..3) {
             val y = plotTop + (i / 3f) * plotHeight
             drawLine(gridColor, Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = stroke1dp)
         }
 
-        // Stage labels at top
         if (stageMeasured.isNotEmpty()) {
             val stagePositions = listOf(0.18f, 0.56f, 0.88f)
             stageMeasured.forEachIndexed { i, layout ->
                 val frac = stagePositions.getOrElse(i) { (i + 0.5f) / stageMeasured.size }
-                val x = (plotLeft + frac * plotWidth - layout.size.width / 2f)
-                    .coerceIn(plotLeft, plotRight - layout.size.width)
+                val x = (plotLeft + frac * plotWidth - layout.size.width / 2f).coerceIn(plotLeft, plotRight - layout.size.width)
                 drawText(layout, topLeft = Offset(x, 0f))
             }
         }
 
-        // Left & Right Y-axis labels (top & bottom)
         if (leftMeasured.size >= 2) {
             val topL = leftMeasured.first()
             val botL = leftMeasured.last()
@@ -494,56 +444,49 @@ fun DualAxisProfileChart(
             drawText(botR, topLeft = Offset(plotRight + axisPad, plotBottom - botR.size.height / 2f))
         }
 
-        // X-axis labels
-        if (xMeasured.isNotEmpty()) {
-            val xY = plotBottom + with(density) { 6.dp.toPx() }
-            xMeasured.forEachIndexed { idx, layout ->
-                val frac = if (xMeasured.size == 1) 0f else idx.toFloat() / (xMeasured.size - 1)
-                val x = when (idx) {
-                    0 -> plotLeft
-                    xMeasured.lastIndex -> plotRight - layout.size.width
-                    else -> (plotLeft + frac * plotWidth - layout.size.width / 2f)
-                }
-                drawText(layout, topLeft = Offset(x, xY))
-            }
-        }
+        drawXAxisLabels(xMeasured, plotLeft, plotWidth, plotBottom + with(density) { 6.dp.toPx() }, size.width)
 
         val stroke2dp = with(density) { 2.dp.toPx() }
         if (secondaryPoints.size >= 2) {
-            val secSpan = (secondaryMax - secondaryMin).takeIf { it > 0.0001f } ?: 1f
-            val secOffsets = secondaryPoints.map { p ->
-                val x = plotLeft + p.xFraction.coerceIn(0f, 1f) * plotWidth
-                val y = plotBottom - ((p.yValue - secondaryMin) / secSpan).coerceIn(0f, 1f) * plotHeight
-                Offset(x, y)
-            }
-            buildCurvePath(secondaryPath, secOffsets, smooth = true)
+            mapPointsInPlace(secondaryPoints, plotLeft, plotWidth, plotBottom, plotHeight, secondaryMin, secondaryMax, secBuffer)
+            buildCurvePath(secondaryPath, secBuffer, smooth = true)
             drawPath(
                 path = secondaryPath,
-                color = accentColor.copy(alpha = 0.50f),
+                color = colors.onSurfaceMuted.copy(alpha = 0.72f),
                 style = Stroke(width = stroke2dp, cap = StrokeCap.Round),
             )
         }
 
         if (primaryPoints.size >= 2) {
-            val priSpan = (primaryMax - primaryMin).takeIf { it > 0.0001f } ?: 1f
-            val priOffsets = primaryPoints.map { p ->
-                val x = plotLeft + p.xFraction.coerceIn(0f, 1f) * plotWidth
-                val y = plotBottom - ((p.yValue - primaryMin) / priSpan).coerceIn(0f, 1f) * plotHeight
-                Offset(x, y)
-            }
-            buildCurvePath(primaryPath, priOffsets, smooth = true)
+            mapPointsInPlace(primaryPoints, plotLeft, plotWidth, plotBottom, plotHeight, primaryMin, primaryMax, priBuffer)
+            buildCurvePath(primaryPath, priBuffer, smooth = true)
             drawPath(
                 path = primaryPath,
                 color = accentColor,
                 style = Stroke(width = stroke2dp, cap = StrokeCap.Round),
             )
+
+            val validSelected = selectedIndex?.takeIf { it in priBuffer.indices }
+            if (validSelected != null) {
+                drawScrubHighlight(
+                    point = priBuffer[validSelected],
+                    plotTop = plotTop,
+                    plotBottom = plotBottom,
+                    cursorColor = colors.onSurfaceMuted.copy(alpha = 0.6f),
+                    dotColor = accentColor,
+                    dashEffect = dashEffect,
+                    strokeWidthPx = stroke1dp,
+                    haloRadiusPx = with(density) { 7.dp.toPx() },
+                    dotRadiusPx = with(density) { 4.dp.toPx() },
+                )
+            }
         }
     }
 }
 
 /**
- * Interactive History chart with vertical amber charging bands (14% alpha),
- * flat 12% area fill, dashed cursor line, and touch scrubbing.
+ * Interactive History chart with subtle charging interval bands, area fill,
+ * dashed cursor line, and touch scrubbing.
  */
 @Composable
 fun HistoryBandChart(
@@ -559,7 +502,7 @@ fun HistoryBandChart(
     chargingBandColor: Color,
     accessibilityLabel: String,
     modifier: Modifier = Modifier,
-    chartHeight: Dp = 172.dp,
+    chartHeight: Dp = 176.dp,
 ) {
     val colors = CellSenseTheme.colors
     val labelStyle = CellSenseTheme.typography.label
@@ -570,6 +513,7 @@ fun HistoryBandChart(
     val areaPath = remember { Path() }
     val tailLinePath = remember { Path() }
     val tailAreaPath = remember { Path() }
+    val mappedBuffer = remember { ArrayList<Offset>(256) }
     val cursorDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
 
     val yMeasured = remember(yLabels, labelStyle, colors.onSurfaceMuted) {
@@ -602,6 +546,7 @@ fun HistoryBandChart(
                 val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
                 detectHorizontalDragGestures { change, _ ->
                     if (points.isEmpty()) return@detectHorizontalDragGestures
+                    change.consume()
                     val frac = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
                     onPointSelected(findNearestPointIndex(points, frac))
                 }
@@ -616,61 +561,36 @@ fun HistoryBandChart(
         val plotWidth = plotRight - plotLeft
         val plotHeight = plotBottom - plotTop
 
-        // Charging period vertical bands (14% opacity)
         chargingBands.forEach { band ->
             val bx = plotLeft + band.startFraction.coerceIn(0f, 1f) * plotWidth
             val bw = ((band.endFraction - band.startFraction).coerceAtLeast(0.01f) * plotWidth)
                 .coerceAtMost(plotRight - bx)
             if (bw > 0f) {
                 drawRect(
-                    color = chargingBandColor.copy(alpha = 0.14f),
+                    color = chargingBandColor.copy(alpha = 0.12f),
                     topLeft = Offset(bx, plotTop),
                     size = Size(bw, plotHeight),
                 )
             }
         }
 
-        // Horizontal gridlines (5 lines matching 0%, 25%, 50%, 75%, 100%)
-        val gridColor = colors.outline.copy(alpha = 0.35f)
+        val gridColor = colors.outline.copy(alpha = 0.4f)
         val stroke1dp = with(density) { 1.dp.toPx() }
         for (i in 0..4) {
             val y = plotTop + (i / 4f) * plotHeight
             drawLine(gridColor, Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = stroke1dp)
         }
 
-        // Y-axis labels
-        yMeasured.forEachIndexed { index, layout ->
-            val frac = index.toFloat() / (yMeasured.size - 1).coerceAtLeast(1)
-            val y = (plotTop + frac * plotHeight - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height)
-            drawText(layout, topLeft = Offset((plotLeft - axisPad - layout.size.width).coerceAtLeast(0f), y))
-        }
-
-        // X-axis labels
-        if (xMeasured.isNotEmpty()) {
-            val xY = plotBottom + with(density) { 6.dp.toPx() }
-            xMeasured.forEachIndexed { index, layout ->
-                val frac = if (xMeasured.size == 1) 0f else index.toFloat() / (xMeasured.size - 1)
-                val x = when (index) {
-                    0 -> plotLeft
-                    xMeasured.lastIndex -> plotRight - layout.size.width
-                    else -> (plotLeft + frac * plotWidth - layout.size.width / 2f)
-                }
-                drawText(layout, topLeft = Offset(x, xY))
-            }
-        }
+        drawYAxisLabels(yMeasured, ChartAxisPosition.LEFT, plotLeft, plotRight, plotTop, plotHeight, axisPad, size.width, size.height)
+        drawXAxisLabels(xMeasured, plotLeft, plotWidth, plotBottom + with(density) { 6.dp.toPx() }, size.width)
 
         if (points.isEmpty()) return@Canvas
 
-        val span = (yMax - yMin).takeIf { it > 0.0001f } ?: 1f
-        val mapped = points.map { p ->
-            val x = plotLeft + p.xFraction.coerceIn(0f, 1f) * plotWidth
-            val y = plotBottom - ((p.yValue - yMin) / span).coerceIn(0f, 1f) * plotHeight
-            Offset(x, y)
-        }
+        mapPointsInPlace(points, plotLeft, plotWidth, plotBottom, plotHeight, yMin, yMax, mappedBuffer)
 
-        val idx = (selectedIndex ?: mapped.lastIndex).coerceIn(0, mapped.lastIndex)
-        val activeMapped = mapped.subList(0, idx + 1)
-        val tailMapped = mapped.subList(idx, mapped.size)
+        val idx = (selectedIndex ?: mappedBuffer.lastIndex).coerceIn(0, mappedBuffer.lastIndex)
+        val activeMapped = mappedBuffer.subList(0, idx + 1)
+        val tailMapped = mappedBuffer.subList(idx, mappedBuffer.size)
 
         if (activeMapped.size >= 2) {
             buildCurvePath(linePath, activeMapped, smooth = false)
@@ -682,10 +602,7 @@ fun HistoryBandChart(
             drawPath(
                 path = areaPath,
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        lineColor.copy(alpha = 0.20f),
-                        lineColor.copy(alpha = 0.02f),
-                    ),
+                    colors = listOf(lineColor.copy(alpha = 0.20f), lineColor.copy(alpha = 0.02f)),
                     startY = plotTop,
                     endY = plotBottom,
                 ),
@@ -693,11 +610,7 @@ fun HistoryBandChart(
             drawPath(
                 path = linePath,
                 color = lineColor,
-                style = Stroke(
-                    width = with(density) { 2.2.dp.toPx() },
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                ),
+                style = Stroke(width = with(density) { 2.2.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         }
 
@@ -711,38 +624,28 @@ fun HistoryBandChart(
             drawPath(tailAreaPath, color = lineColor.copy(alpha = 0.05f))
             drawPath(
                 path = tailLinePath,
-                color = lineColor.copy(alpha = 0.28f),
-                style = Stroke(
-                    width = with(density) { 2.dp.toPx() },
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                ),
+                color = lineColor.copy(alpha = 0.30f),
+                style = Stroke(width = with(density) { 2.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         }
 
-        val sel = mapped[idx]
-        drawLine(
-            color = colors.onSurfaceMuted.copy(alpha = 0.55f),
-            start = Offset(sel.x, plotTop),
-            end = Offset(sel.x, plotBottom),
-            strokeWidth = stroke1dp,
-            pathEffect = cursorDash,
-        )
-        drawCircle(
-            color = lineColor.copy(alpha = 0.22f),
-            radius = with(density) { 8.dp.toPx() },
-            center = sel,
-        )
-        drawCircle(
-            color = lineColor,
-            radius = with(density) { 4.2.dp.toPx() },
-            center = sel,
+        drawScrubHighlight(
+            point = mappedBuffer[idx],
+            plotTop = plotTop,
+            plotBottom = plotBottom,
+            cursorColor = colors.onSurfaceMuted.copy(alpha = 0.6f),
+            dotColor = lineColor,
+            dashEffect = cursorDash,
+            strokeWidthPx = stroke1dp,
+            haloRadiusPx = with(density) { 8.dp.toPx() },
+            dotRadiusPx = with(density) { 4.2.dp.toPx() },
         )
     }
 }
 
 /**
- * Stepped area chart for 0.1°C resolution battery temperature telemetry.
+ * Stepped area chart for 0.1°C resolution battery temperature telemetry,
+ * upgraded with full Y/X axes, subtle gridlines, and touch scrubbing.
  */
 @Composable
 fun SteppedAreaChart(
@@ -754,67 +657,95 @@ fun SteppedAreaChart(
     lineColor: Color,
     accessibilityLabel: String,
     modifier: Modifier = Modifier,
-    chartHeight: Dp = 156.dp,
+    chartHeight: Dp = 180.dp,
+    yMidLabel: String? = null,
+    xLabels: ImmutableList<String> = persistentListOf(),
+    selectedIndex: Int? = null,
+    onPointScrubbed: ((Int?) -> Unit)? = null,
 ) {
     val colors = CellSenseTheme.colors
     val labelStyle = CellSenseTheme.typography.label
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
 
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
     val linePath = remember { Path() }
     val areaPath = remember { Path() }
+    val mappedBuffer = remember { ArrayList<Offset>(128) }
 
-    val topMeasured = remember(yMaxLabel, labelStyle, colors.onSurfaceMuted) {
-        textMeasurer.measure(yMaxLabel, labelStyle.copy(color = colors.onSurfaceMuted))
+    val yLabels = remember(yMaxLabel, yMidLabel, yMinLabel) {
+        if (!yMidLabel.isNullOrBlank()) listOf(yMaxLabel, yMidLabel, yMinLabel) else listOf(yMaxLabel, yMinLabel)
     }
-    val botMeasured = remember(yMinLabel, labelStyle, colors.onSurfaceMuted) {
-        textMeasurer.measure(yMinLabel, labelStyle.copy(color = colors.onSurfaceMuted))
+    val yMeasured = remember(yLabels, labelStyle, colors.onSurfaceMuted) {
+        yLabels.map { textMeasurer.measure(it, labelStyle.copy(color = colors.onSurfaceMuted)) }
+    }
+    val xMeasured = remember(xLabels, labelStyle, colors.onSurfaceMuted) {
+        xLabels.map { textMeasurer.measure(it, labelStyle.copy(color = colors.onSurfaceMuted)) }
+    }
+    val maxYWidth = remember(yMeasured) { yMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f }
+
+    val pointerMod = if (onPointScrubbed != null && points.isNotEmpty()) {
+        Modifier.chartScrubPointerInput(
+            points = points,
+            selectedIndex = selectedIndex,
+            yAxisPosition = ChartAxisPosition.LEFT,
+            maxYLabelWidthPx = maxYWidth,
+            onPointScrubbed = onPointScrubbed,
+        )
+    } else {
+        Modifier
     }
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(chartHeight)
+            .then(pointerMod)
             .semantics { contentDescription = accessibilityLabel },
     ) {
-        val leftPad = maxOf(topMeasured.size.width, botMeasured.size.width) + with(density) { 8.dp.toPx() }
-        val plotLeft = leftPad
-        val plotRight = size.width - with(density) { 4.dp.toPx() }
-        val plotTop = with(density) { 8.dp.toPx() }
-        val plotBottom = size.height - with(density) { 8.dp.toPx() }
-        val plotWidth = (plotRight - plotLeft).coerceAtLeast(10f)
-        val plotHeight = (plotBottom - plotTop).coerceAtLeast(10f)
+        val axisPad = with(density) { 8.dp.toPx() }
+        val edgePad = with(density) { 8.dp.toPx() }
+        val plotLeft = resolvePlotLeft(ChartAxisPosition.LEFT, maxYWidth, axisPad, edgePad)
+        val plotRight = (size.width - edgePad).coerceAtLeast(plotLeft + 20f)
+        val plotTop = with(density) { 10.dp.toPx() }
+        val bottomPad = if (xMeasured.isNotEmpty()) with(density) { 24.dp.toPx() } else with(density) { 10.dp.toPx() }
+        val plotBottom = (size.height - bottomPad).coerceAtLeast(plotTop + 10f)
+        val plotWidth = plotRight - plotLeft
+        val plotHeight = plotBottom - plotTop
 
-        drawText(topMeasured, topLeft = Offset(0f, plotTop - topMeasured.size.height / 4f))
-        drawText(botMeasured, topLeft = Offset(0f, plotBottom - botMeasured.size.height))
-
-        if (points.isEmpty()) return@Canvas
-        val span = (yMax - yMin).takeIf { it > 0.0001f } ?: 1f
-        val mapped = points.map { p ->
-            val x = plotLeft + p.xFraction.coerceIn(0f, 1f) * plotWidth
-            val y = plotBottom - ((p.yValue - yMin) / span).coerceIn(0f, 1f) * plotHeight
-            Offset(x, y)
+        val gridColor = colors.outline.copy(alpha = 0.35f)
+        val gridStroke = with(density) { 1.dp.toPx() }
+        val gridCount = yMeasured.size.coerceAtLeast(2)
+        for (i in 0 until gridCount) {
+            val y = plotTop + (i.toFloat() / (gridCount - 1)) * plotHeight
+            drawLine(gridColor, Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = gridStroke, pathEffect = dashEffect)
         }
 
+        drawYAxisLabels(yMeasured, ChartAxisPosition.LEFT, plotLeft, plotRight, plotTop, plotHeight, axisPad, size.width, size.height)
+        drawXAxisLabels(xMeasured, plotLeft, plotWidth, plotBottom + with(density) { 6.dp.toPx() }, size.width)
+
+        if (points.isEmpty()) return@Canvas
+        mapPointsInPlace(points, plotLeft, plotWidth, plotBottom, plotHeight, yMin, yMax, mappedBuffer)
+
         linePath.reset()
-        linePath.moveTo(mapped.first().x, mapped.first().y)
-        for (i in 1 until mapped.size) {
-            val prev = mapped[i - 1]
-            val curr = mapped[i]
+        linePath.moveTo(mappedBuffer.first().x, mappedBuffer.first().y)
+        for (i in 1 until mappedBuffer.size) {
+            val prev = mappedBuffer[i - 1]
+            val curr = mappedBuffer[i]
             linePath.lineTo(curr.x, prev.y)
             linePath.lineTo(curr.x, curr.y)
         }
 
         areaPath.reset()
         areaPath.addPath(linePath)
-        areaPath.lineTo(mapped.last().x, plotBottom)
-        areaPath.lineTo(mapped.first().x, plotBottom)
+        areaPath.lineTo(mappedBuffer.last().x, plotBottom)
+        areaPath.lineTo(mappedBuffer.first().x, plotBottom)
         areaPath.close()
 
         drawPath(
             path = areaPath,
             brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = 0.22f), lineColor.copy(alpha = 0.0f)),
+                colors = listOf(lineColor.copy(alpha = 0.20f), lineColor.copy(alpha = 0.0f)),
                 startY = plotTop,
                 endY = plotBottom,
             ),
@@ -822,17 +753,31 @@ fun SteppedAreaChart(
         drawPath(
             path = linePath,
             color = lineColor,
-            style = Stroke(
-                width = with(density) { 2.5.dp.toPx() },
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
+            style = Stroke(width = with(density) { 2.4.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+
+        val validSelected = selectedIndex?.takeIf { it in mappedBuffer.indices }
+        if (validSelected != null) {
+            drawScrubHighlight(
+                point = mappedBuffer[validSelected],
+                plotTop = plotTop,
+                plotBottom = plotBottom,
+                cursorColor = colors.onSurfaceMuted.copy(alpha = 0.6f),
+                dotColor = lineColor,
+                dashEffect = dashEffect,
+                strokeWidthPx = gridStroke,
+                haloRadiusPx = with(density) { 7.dp.toPx() },
+                dotRadiusPx = with(density) { 4.dp.toPx() },
+            )
+        } else {
+            drawCircle(color = lineColor, radius = with(density) { 4.dp.toPx() }, center = mappedBuffer.last())
+        }
     }
 }
 
 /**
- * 7-day screen-on time bar chart matching Usage.html.
+ * 7-day screen-on bar chart with optional Y-axis scale references and full 48dp touch columns
+ * unifying bar + day label into a single accessible hit target.
  */
 @Composable
 fun DailyBarChart(
@@ -841,48 +786,75 @@ fun DailyBarChart(
     onBarSelected: (Int) -> Unit,
     barColor: Color,
     modifier: Modifier = Modifier,
+    yAxisLabels: ImmutableList<String> = persistentListOf(),
 ) {
     val colors = CellSenseTheme.colors
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(116.dp),
-        ) {
-            // 4 horizontal gridlines
+    val reducedMotion = CellSenseTheme.isReducedMotion
+    val barAreaHeight = 120.dp
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (yAxisLabels.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .height(barAreaHeight)
+                    .padding(end = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                yAxisLabels.forEach { label ->
+                    Text(
+                        text = label,
+                        style = CellSenseTheme.typography.label,
+                        color = colors.onSurfaceMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(),
+                    .height(barAreaHeight),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                repeat(4) {
+                repeat(3) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(colors.outline.copy(alpha = 0.4f)),
+                            .background(colors.outline.copy(alpha = 0.45f)),
                     )
                 }
             }
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 entries.forEachIndexed { index, entry ->
                     val isSelected = index == selectedIndex
-                    val interactionSource = remember { MutableInteractionSource() }
-                    Box(
+                    val targetFraction = entry.fraction.coerceIn(0.04f, 1f)
+                    val animatedFraction by animateFloatAsState(
+                        targetValue = targetFraction,
+                        animationSpec = tween(
+                            durationMillis = if (reducedMotion) 0 else CellSenseMotion.CHART_DRAW_MS,
+                            easing = CellSenseMotion.EaseOut,
+                        ),
+                        label = "DailyBarHeight_$index",
+                    )
+
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
+                            .defaultMinSize(minHeight = CellSenseTheme.spacing.touchTarget)
+                            .clip(CellSenseTheme.shapes.control)
                             .clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
                                 role = Role.Button,
                                 onClick = { onBarSelected(index) },
                             )
@@ -890,116 +862,321 @@ fun DailyBarChart(
                                 selected = isSelected
                                 contentDescription = "${entry.dayLabel}: ${entry.valueText}"
                             },
-                        contentAlignment = Alignment.BottomCenter,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .fillMaxHeight(entry.fraction.coerceIn(0.06f, 1f))
-                                .clip(CellSenseTheme.shapes.barTop)
-                                .background(barColor.copy(alpha = if (isSelected) 1f else 0.42f)),
+                                .height(barAreaHeight),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.76f)
+                                    .fillMaxHeight(animatedFraction)
+                                    .clip(CellSenseTheme.shapes.barTop)
+                                    .background(
+                                        if (isSelected) barColor else barColor.copy(alpha = 0.30f),
+                                    ),
+                            )
+                        }
+                        Text(
+                            text = entry.shortLabel,
+                            style = if (isSelected) CellSenseTheme.typography.labelStrong else CellSenseTheme.typography.label,
+                            color = if (isSelected) colors.onSurface else colors.onSurfaceMuted,
+                            modifier = Modifier.padding(top = 8.dp),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            entries.forEachIndexed { index, entry ->
-                val isSelected = index == selectedIndex
-                Text(
-                    text = entry.shortLabel,
-                    style = if (isSelected) CellSenseTheme.typography.labelStrong else CellSenseTheme.typography.label,
-                    color = if (isSelected) colors.onSurface else colors.onSurfaceMuted,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
             }
         }
     }
 }
 
 /**
- * 0°–50°C thermal spectrum bar with live vertical marker indicator.
+ * Calibrated 4-zone segmented thermal meter replacing rainbow gradients:
+ * Cold (<15°C) | Optimal Safe (15–35°C) | Warm (35–42°C) | Overheat (>42°C).
  */
 @Composable
-fun ThermalGradientScaleBar(
+fun ThermalZoneScaleBar(
     tempCelsius: Float,
-    minLabel: String,
-    maxLabel: String,
+    tickLabels: ImmutableList<String>,
     accessibilityLabel: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = CellSenseTheme.colors
+    val labelStyle = CellSenseTheme.typography.label
+    val strongLabelStyle = CellSenseTheme.typography.labelStrong
+    val textMeasurer = rememberTextMeasurer()
     val markerFraction = (tempCelsius / 50f).coerceIn(0.02f, 0.98f)
-    val gradientColors = remember {
-        listOf(
-            Color(0xFF4FC3E8),
-            Color(0xFF5BD6B0),
-            Color(0xFFFFB224),
-            Color(0xFFFF6B6B),
-        )
+    val zoneColors = listOf(
+        colors.discharge,
+        colors.positive,
+        colors.charge,
+        colors.negative,
+    )
+    // Threshold boundaries on 0–50°C scale: 15°C (0.30), 35°C (0.70), 42°C (0.84)
+    val zoneBounds = listOf(0.0f to 0.30f, 0.30f to 0.70f, 0.70f to 0.84f, 0.84f to 1.0f)
+    val tickPositions = listOf(0.0f, 0.30f, 0.70f, 1.0f)
+    val activeZoneIndex = when {
+        tempCelsius < 15f -> 0
+        tempCelsius <= 35f -> 1
+        tempCelsius <= 42f -> 2
+        else -> 3
     }
 
-    Column(
+    val tickMeasured = remember(tickLabels, colors.positive, colors.onSurfaceMuted, labelStyle, strongLabelStyle) {
+        tickLabels.mapIndexed { idx, label ->
+            val isMiddleSafe = tickLabels.size == 4 && (idx == 1 || idx == 2)
+            textMeasurer.measure(
+                text = label,
+                style = (if (isMiddleSafe) strongLabelStyle else labelStyle).copy(
+                    color = if (isMiddleSafe) colors.positive else colors.onSurfaceMuted,
+                ),
+            )
+        }
+    }
+
+    Canvas(
         modifier = modifier
             .fillMaxWidth()
+            .height(34.dp)
             .semantics { contentDescription = accessibilityLabel },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(16.dp),
-        ) {
-            val barHeight = size.height
-            val markerX = (markerFraction * size.width)
-                .coerceIn(6.dp.toPx(), (size.width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx()))
+        val barHeight = 8.dp.toPx()
+        val barTop = 3.dp.toPx()
+        val gapPx = 3.dp.toPx()
+        val cornerPx = 4.dp.toPx()
 
+        zoneBounds.forEachIndexed { index, (startFrac, endFrac) ->
+            val startX = startFrac * size.width + if (index > 0) gapPx / 2f else 0f
+            val endX = endFrac * size.width - if (index < zoneBounds.lastIndex) gapPx / 2f else 0f
+            val width = (endX - startX).coerceAtLeast(2f)
+            val isCurrentZone = index == activeZoneIndex
             drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    0.0f to gradientColors[0],
-                    0.42f to gradientColors[1],
-                    0.72f to gradientColors[2],
-                    1.0f to gradientColors[3],
-                ),
-                topLeft = Offset.Zero,
-                size = Size(size.width, barHeight),
-                cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f),
-            )
-
-            val casingWidth = 5.dp.toPx()
-            val casingHeight = (barHeight - 4.dp.toPx()).coerceAtLeast(6.dp.toPx())
-            drawRoundRect(
-                color = colors.background.copy(alpha = 0.78f),
-                topLeft = Offset(markerX - casingWidth / 2f, (barHeight - casingHeight) / 2f),
-                size = Size(casingWidth, casingHeight),
-                cornerRadius = CornerRadius(casingWidth / 2f, casingWidth / 2f),
-            )
-
-            val needleWidth = 2.5.dp.toPx()
-            val needleHeight = (barHeight - 6.dp.toPx()).coerceAtLeast(4.dp.toPx())
-            drawRoundRect(
-                color = colors.onSurface,
-                topLeft = Offset(markerX - needleWidth / 2f, (barHeight - needleHeight) / 2f),
-                size = Size(needleWidth, needleHeight),
-                cornerRadius = CornerRadius(needleWidth / 2f, needleWidth / 2f),
+                color = zoneColors[index].copy(alpha = if (isCurrentZone) 0.90f else 0.22f),
+                topLeft = Offset(startX, barTop),
+                size = Size(width, barHeight),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = minLabel, style = CellSenseTheme.typography.label, color = colors.onSurfaceMuted)
-            Text(text = maxLabel, style = CellSenseTheme.typography.label, color = colors.onSurfaceMuted)
+        val markerX = (markerFraction * size.width)
+            .coerceIn(4.dp.toPx(), (size.width - 4.dp.toPx()).coerceAtLeast(4f))
+        val casingW = 6.dp.toPx()
+        drawRoundRect(
+            color = colors.background,
+            topLeft = Offset(markerX - casingW / 2f, 0f),
+            size = Size(casingW, 14.dp.toPx()),
+            cornerRadius = CornerRadius(casingW / 2f, casingW / 2f),
+        )
+        val needleW = 2.5.dp.toPx()
+        drawRoundRect(
+            color = colors.onSurface,
+            topLeft = Offset(markerX - needleW / 2f, 1.dp.toPx()),
+            size = Size(needleW, 12.dp.toPx()),
+            cornerRadius = CornerRadius(needleW / 2f, needleW / 2f),
+        )
+
+        val tickY = 18.dp.toPx()
+        tickMeasured.forEachIndexed { idx, layout ->
+            val frac = tickPositions.getOrElse(idx) { idx.toFloat() / (tickMeasured.size - 1).coerceAtLeast(1) }
+            val rawX = when (idx) {
+                0 -> 0f
+                tickMeasured.lastIndex -> size.width - layout.size.width
+                else -> (frac * size.width - layout.size.width / 2f)
+                    .coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f))
+            }
+            drawText(layout, topLeft = Offset(rawX, tickY))
         }
     }
+}
+
+private fun Modifier.chartScrubPointerInput(
+    points: ImmutableList<ChartPoint>,
+    selectedIndex: Int?,
+    yAxisPosition: ChartAxisPosition,
+    maxYLabelWidthPx: Float,
+    onPointScrubbed: (Int?) -> Unit,
+): Modifier = this
+    .pointerInput(points, selectedIndex, yAxisPosition, maxYLabelWidthPx) {
+        val axisPadPx = 8.dp.toPx()
+        val edgePadPx = 8.dp.toPx()
+        val plotLeft = resolvePlotLeft(yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx)
+        val plotRight = resolvePlotRight(size.width.toFloat(), yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx, plotLeft)
+        val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
+        detectTapGestures { offset ->
+            val fraction = ((offset.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
+            val nearest = findNearestPointIndex(points, fraction)
+            onPointScrubbed(if (selectedIndex == nearest) null else nearest)
+        }
+    }
+    .pointerInput(points, yAxisPosition, maxYLabelWidthPx) {
+        val axisPadPx = 8.dp.toPx()
+        val edgePadPx = 8.dp.toPx()
+        val plotLeft = resolvePlotLeft(yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx)
+        val plotRight = resolvePlotRight(size.width.toFloat(), yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx, plotLeft)
+        val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
+        detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            val fraction = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
+            onPointScrubbed(findNearestPointIndex(points, fraction))
+        }
+    }
+
+private fun resolvePlotLeft(
+    yAxisPosition: ChartAxisPosition,
+    maxYLabelWidthPx: Float,
+    axisPadPx: Float,
+    edgePadPx: Float,
+): Float = if (yAxisPosition == ChartAxisPosition.LEFT && maxYLabelWidthPx > 0f) {
+    maxYLabelWidthPx + axisPadPx
+} else {
+    edgePadPx
+}
+
+private fun resolvePlotRight(
+    canvasWidth: Float,
+    yAxisPosition: ChartAxisPosition,
+    maxYLabelWidthPx: Float,
+    axisPadPx: Float,
+    edgePadPx: Float,
+    plotLeft: Float,
+): Float = (
+    if (yAxisPosition == ChartAxisPosition.RIGHT && maxYLabelWidthPx > 0f) {
+        canvasWidth - maxYLabelWidthPx - axisPadPx
+    } else {
+        canvasWidth - edgePadPx
+    }
+    ).coerceAtLeast(plotLeft + 10f)
+
+private fun mapPointsInPlace(
+    points: List<ChartPoint>,
+    plotLeft: Float,
+    plotWidth: Float,
+    plotBottom: Float,
+    plotHeight: Float,
+    yMin: Float,
+    yMax: Float,
+    outBuffer: MutableList<Offset>,
+) {
+    outBuffer.clear()
+    val rangeSpan = (yMax - yMin).takeIf { it > 0.0001f } ?: 1f
+    for (i in points.indices) {
+        val p = points[i]
+        val x = plotLeft + p.xFraction.coerceIn(0f, 1f) * plotWidth
+        val normY = ((p.yValue - yMin) / rangeSpan).coerceIn(0f, 1f)
+        val y = plotBottom - normY * plotHeight
+        outBuffer.add(Offset(x, y))
+    }
+}
+
+private fun DrawScope.drawYAxisLabels(
+    yMeasured: List<TextLayoutResult>,
+    yAxisPosition: ChartAxisPosition,
+    plotLeft: Float,
+    plotRight: Float,
+    plotTop: Float,
+    plotHeight: Float,
+    axisPadPx: Float,
+    canvasWidth: Float,
+    canvasHeight: Float,
+) {
+    yMeasured.forEachIndexed { index, layout ->
+        val fraction = index.toFloat() / (yMeasured.size - 1).coerceAtLeast(1)
+        val yCenter = plotTop + fraction * plotHeight
+        val yText = (yCenter - layout.size.height / 2f).coerceIn(0f, canvasHeight - layout.size.height)
+        val xText = if (yAxisPosition == ChartAxisPosition.LEFT) {
+            (plotLeft - axisPadPx - layout.size.width).coerceAtLeast(0f)
+        } else {
+            (canvasWidth - layout.size.width).coerceAtLeast(plotRight + 4f)
+        }
+        drawText(layout, topLeft = Offset(xText, yText))
+    }
+}
+
+private fun DrawScope.drawXAxisLabels(
+    xMeasured: List<TextLayoutResult>,
+    plotLeft: Float,
+    plotWidth: Float,
+    xLabelY: Float,
+    canvasWidth: Float,
+) {
+    if (xMeasured.isEmpty()) return
+    xMeasured.forEachIndexed { index, layout ->
+        val frac = if (xMeasured.size == 1) 0f else index.toFloat() / (xMeasured.size - 1)
+        val rawX = plotLeft + frac * plotWidth
+        val xPos = when {
+            xMeasured.size <= 3 && index == 0 -> rawX
+            xMeasured.size <= 3 && index == xMeasured.lastIndex -> (rawX - layout.size.width).coerceAtLeast(plotLeft)
+            else -> (rawX - layout.size.width / 2f).coerceIn(0f, canvasWidth - layout.size.width)
+        }
+        drawText(layout, topLeft = Offset(xPos, xLabelY))
+    }
+}
+
+private fun DrawScope.drawScrubHighlight(
+    point: Offset,
+    plotTop: Float,
+    plotBottom: Float,
+    cursorColor: Color,
+    dotColor: Color,
+    dashEffect: PathEffect,
+    strokeWidthPx: Float,
+    haloRadiusPx: Float,
+    dotRadiusPx: Float,
+) {
+    drawLine(
+        color = cursorColor,
+        start = Offset(point.x, plotTop),
+        end = Offset(point.x, plotBottom),
+        strokeWidth = strokeWidthPx,
+        pathEffect = dashEffect,
+    )
+    drawCircle(color = dotColor.copy(alpha = 0.22f), radius = haloRadiusPx, center = point)
+    drawCircle(color = dotColor, radius = dotRadiusPx, center = point)
+}
+
+private fun DrawScope.drawFloatingBadge(
+    badgeMeasured: TextLayoutResult,
+    anchor: Offset,
+    plotLeft: Float,
+    plotRight: Float,
+    plotTop: Float,
+    plotBottom: Float,
+    plotHeight: Float,
+    surfaceColor: Color,
+    outlineColor: Color,
+) {
+    val padH = 8.dp.toPx()
+    val padV = 4.dp.toPx()
+    val badgeW = badgeMeasured.size.width + padH * 2
+    val badgeH = badgeMeasured.size.height + padV * 2
+    val badgeX = (anchor.x - badgeW - 6.dp.toPx()).coerceIn(plotLeft, plotRight - badgeW)
+    val placeAbove = anchor.y > (plotTop + plotHeight * 0.65f)
+    val badgeY = if (placeAbove) {
+        (anchor.y - badgeH - 10.dp.toPx()).coerceAtLeast(plotTop)
+    } else {
+        (anchor.y + 10.dp.toPx()).coerceAtMost(plotBottom - badgeH)
+    }
+    val corner = 6.dp.toPx()
+    drawRoundRect(
+        color = surfaceColor,
+        topLeft = Offset(badgeX, badgeY),
+        size = Size(badgeW, badgeH),
+        cornerRadius = CornerRadius(corner, corner),
+    )
+    drawRoundRect(
+        color = outlineColor,
+        topLeft = Offset(badgeX, badgeY),
+        size = Size(badgeW, badgeH),
+        cornerRadius = CornerRadius(corner, corner),
+        style = Stroke(width = 1.dp.toPx()),
+    )
+    drawText(badgeMeasured, topLeft = Offset(badgeX + padH, badgeY + padV))
 }
 
 private fun buildCurvePath(
@@ -1045,7 +1222,7 @@ private fun findNearestPointIndex(points: List<ChartPoint>, targetFraction: Floa
     return bestIdx
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun LabLineChartPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
@@ -1061,7 +1238,7 @@ private fun LabLineChartPreview() {
             yLabels = persistentListOf("4.1V", "4.0V", "3.9V"),
             xLabels = persistentListOf("9m", "6m", "3m", "0m"),
             lineColor = CellSenseTheme.colors.charge,
-            yAxisPosition = ChartAxisPosition.RIGHT,
+            yAxisPosition = ChartAxisPosition.LEFT,
             areaFillStyle = ChartAreaFillStyle.NONE,
             endpointBadgeText = "4.02 V",
             accessibilityLabel = "Voltage preview chart",

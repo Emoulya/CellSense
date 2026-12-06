@@ -1,18 +1,11 @@
 package com.cellsense.core.designsystem.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -24,7 +17,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -36,8 +28,9 @@ import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 
 /**
- * 20-segment laboratory battery charge gauge (5% per segment) matching the Google Stitch
- * hero visualization. Draws directly on Canvas without per-segment Composable overhead.
+ * 20-segment laboratory battery charge gauge (5% per segment).
+ * Animates only on state transitions rather than continuously spinning at 60/120Hz so monitoring
+ * battery telemetry does not waste device battery.
  */
 @Composable
 fun SegmentedBatteryGauge(
@@ -55,26 +48,11 @@ fun SegmentedBatteryGauge(
     val animatedLevel by animateFloatAsState(
         targetValue = clampedLevel,
         animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else CellSenseMotion.GAUGE_FILL_MS,
-            easing = FastOutSlowInEasing,
+            durationMillis = if (reducedMotion || !animate) 0 else CellSenseMotion.GAUGE_FILL_MS,
+            easing = CellSenseMotion.EaseOut,
         ),
         label = "SegmentedBatteryGaugeLevel",
     )
-
-    val sweepPhaseState: State<Float>? = if (isCharging && animate && !reducedMotion) {
-        val infiniteTransition = rememberInfiniteTransition(label = "ChargingGaugePulse")
-        infiniteTransition.animateFloat(
-            initialValue = -0.25f,
-            targetValue = 1.25f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1900, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "ChargingSweepPhase",
-        )
-    } else {
-        null
-    }
 
     val clipPath = remember { Path() }
 
@@ -96,8 +74,6 @@ fun SegmentedBatteryGauge(
         val totalGap = gapPx * (segmentCount - 1)
         val segmentWidth = ((size.width - totalGap) / segmentCount).coerceAtLeast(1f)
         val percentPerSegment = 100f / segmentCount
-        val sweep = sweepPhaseState?.value
-        val activeSpanFraction = (animatedLevel / 100f).coerceAtLeast(0.05f)
         val frontierIndex = (animatedLevel / percentPerSegment).toInt().coerceIn(0, segmentCount - 1)
 
         for (index in 0 until segmentCount) {
@@ -112,22 +88,10 @@ fun SegmentedBatteryGauge(
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
             )
 
-            // Smooth directional charging pulse across filled segments and active frontier cell
-            val segmentColor = if (sweep != null && fillFraction > 0f) {
-                val segNorm = ((index + 0.5f) / segmentCount) / activeSpanFraction
-                val dist = kotlin.math.abs(segNorm - sweep)
-                val t = (1f - (dist / 0.24f)).coerceIn(0f, 1f)
-                val smooth = t * t * (3f - 2f * t)
-                lerp(fillColor, Color.White, smooth * 0.42f)
-            } else {
-                fillColor
-            }
-
-            if (sweep != null && index == frontierIndex && animatedLevel < 99.5f && fillFraction < 0.999f) {
-                val frontierPhase = (1f - kotlin.math.abs(sweep - 0.9f) / 0.45f).coerceIn(0f, 1f)
-                val smoothFrontier = frontierPhase * frontierPhase * (3f - 2f * frontierPhase)
+            // Resting subtle highlight in active charging cell bed without constant frame invalidation
+            if (isCharging && index == frontierIndex && animatedLevel < 99.5f && fillFraction < 0.999f) {
                 drawRoundRect(
-                    color = fillColor.copy(alpha = 0.16f + 0.24f * smoothFrontier),
+                    color = fillColor.copy(alpha = 0.22f),
                     topLeft = Offset(left, 0f),
                     size = Size(segmentWidth, size.height),
                     cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -137,7 +101,7 @@ fun SegmentedBatteryGauge(
             if (fillFraction > 0f) {
                 if (fillFraction >= 0.999f) {
                     drawRoundRect(
-                        color = segmentColor,
+                        color = fillColor,
                         topLeft = Offset(left, 0f),
                         size = Size(segmentWidth, size.height),
                         cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -152,7 +116,7 @@ fun SegmentedBatteryGauge(
                     )
                     clipPath(clipPath) {
                         drawRect(
-                            color = segmentColor,
+                            color = fillColor,
                             topLeft = Offset(left, 0f),
                             size = Size(segmentWidth * fillFraction, size.height),
                         )
@@ -163,7 +127,7 @@ fun SegmentedBatteryGauge(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0D1B24)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
 private fun SegmentedBatteryGaugeChargingPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
@@ -176,7 +140,7 @@ private fun SegmentedBatteryGaugeChargingPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFEEF3F6)
+@Preview(showBackground = true, backgroundColor = 0xFFF4F6F9)
 @Composable
 private fun SegmentedBatteryGaugeDischargingPreview() {
     CellSenseTheme(themeMode = CellSenseThemeMode.LIGHT, reducedMotionOverride = true) {

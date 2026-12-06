@@ -20,7 +20,7 @@ import com.cellsense.core.designsystem.components.LabStatColumn
 import com.cellsense.core.designsystem.components.LabStatSummaryCard
 import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.components.SegmentedBatteryGauge
-import com.cellsense.core.designsystem.components.ThermalGradientScaleBar
+import com.cellsense.core.designsystem.components.ThermalZoneScaleBar
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -93,7 +93,7 @@ class DesignSystemScreenshotTest {
                     yLabels = persistentListOf("4.1V", "4.0V", "3.9V"),
                     xLabels = persistentListOf("9m", "6m", "3m", "0m"),
                     lineColor = colors.charge,
-                    yAxisPosition = ChartAxisPosition.RIGHT,
+                    yAxisPosition = ChartAxisPosition.LEFT,
                     areaFillStyle = ChartAreaFillStyle.NONE,
                     endpointBadgeText = "4.02 V",
                     accessibilityLabel = "Voltage chart",
@@ -106,10 +106,9 @@ class DesignSystemScreenshotTest {
                     LabStatColumn("Maximum", "4,110 mV"),
                 ),
             )
-            ThermalGradientScaleBar(
+            ThermalZoneScaleBar(
                 tempCelsius = 34.6f,
-                minLabel = "0°",
-                maxLabel = "50°",
+                tickLabels = persistentListOf("0°", "15°", "35°", "50°"),
                 accessibilityLabel = "34.6 Celsius",
             )
         }
