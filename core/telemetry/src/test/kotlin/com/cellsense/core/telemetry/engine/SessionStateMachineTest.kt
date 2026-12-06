@@ -6,6 +6,7 @@ import com.cellsense.core.model.DeviceCalibration
 import com.cellsense.core.model.PluggedType
 import com.cellsense.core.model.ThermalCondition
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -118,6 +119,57 @@ class SessionStateMachineTest {
         assertNotNull(afterReplug.updatedChargingSession)
     }
 
+    @Test
+    fun `isDrainMeasured is true only on battery discharge and false while plugged NOT_CHARGING`() {
+        val sm = SessionStateMachine()
+        sm.onSnapshot(
+            snapshot(0L, 60, -500_000L, -2_000, 3_000_000L, ChargeStatus.DISCHARGING, isScreenOn = true),
+            calibration,
+        )
+        val dischargeStep = sm.onSnapshot(
+            snapshot(60_000L, 59, -500_000L, -2_000, 2_990_000L, ChargeStatus.DISCHARGING, isScreenOn = true),
+            calibration,
+        )
+        assertTrue(dischargeStep.isDrainMeasured)
+        assertTrue(dischargeStep.intervalDrainMah > 0.0)
+        assertEquals(60_000L, dischargeStep.monitoredDeltaMs)
+
+        // Plugged bypass-charging / hold (NOT_CHARGING + USB) must NOT pollute measured drain or foreground
+        val pluggedHold = sm.onSnapshot(
+            snapshot(
+                ts = 120_000L,
+                level = 59,
+                currentUa = 0L,
+                powerMw = 0,
+                chargeCounterUah = 2_990_000L,
+                status = ChargeStatus.NOT_CHARGING,
+                isScreenOn = true,
+                pluggedType = PluggedType.USB,
+            ),
+            calibration,
+        )
+        assertFalse(pluggedHold.isDrainMeasured)
+        assertEquals(0.0, pluggedHold.intervalDrainMah, 0.0001)
+    }
+
+    @Test
+    fun `bridges gaps over 5 minutes using chargeCounter delta when continuously off charger`() {
+        val sm = SessionStateMachine()
+        sm.onSnapshot(
+            snapshot(0L, 80, -200_000L, -800, 4_000_000L, ChargeStatus.DISCHARGING, isScreenOn = false),
+            calibration,
+        )
+        // 30-minute Doze sleep gap where 50 mAh was consumed cleanly on battery
+        val wakeStep = sm.onSnapshot(
+            snapshot(1_800_000L, 79, -150_000L, -600, 3_950_000L, ChargeStatus.DISCHARGING, isScreenOn = false),
+            calibration,
+        )
+        assertTrue(wakeStep.isDrainMeasured)
+        assertEquals(1_800_000L, wakeStep.intervalDeltaMs)
+        assertEquals(1_800_000L, wakeStep.monitoredDeltaMs)
+        assertEquals(50.0, wakeStep.intervalDrainMah, 0.01)
+    }
+
     private fun snapshot(
         ts: Long,
         level: Int,
@@ -126,6 +178,7 @@ class SessionStateMachineTest {
         chargeCounterUah: Long,
         status: ChargeStatus,
         isScreenOn: Boolean,
+        pluggedType: PluggedType = if (status == ChargeStatus.CHARGING) PluggedType.AC else PluggedType.NONE,
     ) = BatterySnapshot(
         timestampMs = ts,
         levelPercent = level,
@@ -137,7 +190,7 @@ class SessionStateMachineTest {
         chargeCounterUah = chargeCounterUah,
         energyCounterNwh = 0L,
         status = status,
-        pluggedType = if (status == ChargeStatus.CHARGING) PluggedType.AC else PluggedType.NONE,
+        pluggedType = pluggedType,
         healthCondition = ThermalCondition.GOOD,
         technology = "Li-poly",
         hardwareCycleCount = 184,

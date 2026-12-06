@@ -7,6 +7,7 @@ import com.cellsense.core.model.ChargingSession
 import com.cellsense.core.model.DeviceCalibration
 import com.cellsense.core.model.DischargeSession
 import com.cellsense.core.model.HealthMeasurement
+import com.cellsense.core.model.PluggedType
 import kotlin.math.abs
 
 /**
@@ -28,6 +29,8 @@ class SessionStateMachine(
         val intervalStartMs: Long = 0L,
         val intervalEndMs: Long = 0L,
         val wasScreenOn: Boolean = false,
+        val isDrainMeasured: Boolean = false,
+        val monitoredDeltaMs: Long = 0L,
     )
 
     private var activeCharging: ChargingSession? = initialChargingSession
@@ -70,17 +73,27 @@ class SessionStateMachine(
         previousSnapshot = snapshot
 
         val rawDtMs = if (prev != null) snapshot.timestampMs - prev.timestampMs else 0L
-        val dtMs = if (rawDtMs in 1L..300_000L) rawDtMs else 0L
+        val isNormalStep = rawDtMs in 1L..MAX_INTEGRATION_GAP_MS
+        val bridgedGapMah = if (!isNormalStep) {
+            bridgeLongGapDrainMah(prev, snapshot, rawDtMs, calibration)
+        } else {
+            null
+        }
+        val dtMs = when {
+            isNormalStep -> rawDtMs
+            bridgedGapMah != null -> rawDtMs
+            else -> 0L
+        }
         val intervalStartMs = if (prev != null && dtMs > 0L) prev.timestampMs else snapshot.timestampMs
         val wasScreenOn = prev?.isScreenOn ?: snapshot.isScreenOn
         val dtHours = dtMs / 3_600_000.0
 
-        val avgCurrentMa = if (prev != null && dtMs > 0L) {
+        val avgCurrentMa = if (prev != null && isNormalStep) {
             ((abs(prev.normalizedCurrentUa) + abs(snapshot.normalizedCurrentUa)) / 2.0) / 1_000.0
         } else {
             abs(snapshot.normalizedCurrentUa) / 1_000.0
         }
-        val stepMah = avgCurrentMa * dtHours
+        val stepMah = bridgedGapMah ?: if (isNormalStep) avgCurrentMa * dtHours else 0.0
 
         if (snapshot.isActivelyCharging) {
             var closedDischarge: DischargeSession? = null
@@ -102,6 +115,8 @@ class SessionStateMachine(
                     intervalStartMs = intervalStartMs,
                     intervalEndMs = snapshot.timestampMs,
                     wasScreenOn = wasScreenOn,
+                    isDrainMeasured = false,
+                    monitoredDeltaMs = dtMs,
                 )
             }
 
@@ -177,10 +192,16 @@ class SessionStateMachine(
                 intervalStartMs = intervalStartMs,
                 intervalEndMs = snapshot.timestampMs,
                 wasScreenOn = wasScreenOn,
+                isDrainMeasured = false,
+                monitoredDeltaMs = dtMs,
             )
         } else {
             // Discharging or Not Charging
             suppressChargingUntilDisconnect = false
+            val isPureBatteryDischarge = snapshot.status == ChargeStatus.DISCHARGING &&
+                snapshot.pluggedType == PluggedType.NONE &&
+                dtMs > 0L
+            val effectiveDrainMah = if (isPureBatteryDischarge) stepMah else 0.0
             var closedCharging: ChargingSession? = null
             var healthFromClosed: HealthMeasurement? = null
             activeCharging?.let { ongoing ->
@@ -238,14 +259,14 @@ class SessionStateMachine(
                 currentDischarge.copy(
                     endTimeMs = snapshot.timestampMs,
                     endLevelPct = minOf(currentDischarge.endLevelPct, snapshot.levelPercent),
-                    usedMah = currentDischarge.usedMah + stepMah,
+                    usedMah = currentDischarge.usedMah + effectiveDrainMah,
                     avgTempC = dischargeTempSumC / dischargeTempSamples,
                     maxTempC = maxOf(currentDischarge.maxTempC, snapshot.temperatureCelsius.toDouble()),
                     screenOnDurationMs = currentDischarge.screenOnDurationMs + addOnMs,
-                    screenOnUsedMah = currentDischarge.screenOnUsedMah + addOnMah,
+                    screenOnUsedMah = currentDischarge.screenOnUsedMah + (if (screenOn) effectiveDrainMah else 0.0),
                     screenOnDropPct = currentDischarge.screenOnDropPct + addOnDrop,
                     screenOffDurationMs = currentDischarge.screenOffDurationMs + addOffMs,
-                    screenOffUsedMah = currentDischarge.screenOffUsedMah + addOffMah,
+                    screenOffUsedMah = currentDischarge.screenOffUsedMah + (if (!screenOn) effectiveDrainMah else 0.0),
                     screenOffDropPct = currentDischarge.screenOffDropPct + addOffDrop,
                 )
             }
@@ -255,13 +276,47 @@ class SessionStateMachine(
                 closedChargingSession = closedCharging,
                 updatedDischargeSession = updatedDischarge,
                 healthMeasurement = healthFromClosed,
-                intervalDrainMah = stepMah,
+                intervalDrainMah = effectiveDrainMah,
                 intervalDeltaMs = dtMs,
                 intervalStartMs = intervalStartMs,
                 intervalEndMs = snapshot.timestampMs,
                 wasScreenOn = wasScreenOn,
+                isDrainMeasured = isPureBatteryDischarge,
+                monitoredDeltaMs = dtMs,
             )
         }
+    }
+
+    /**
+     * Recovers energy consumed across >5 min background gaps (Doze / OEM kill) using Coulomb
+     * counter delta when hardware remained strictly off-charger without level recovery.
+     */
+    private fun bridgeLongGapDrainMah(
+        prev: BatterySnapshot?,
+        current: BatterySnapshot,
+        rawDtMs: Long,
+        calibration: DeviceCalibration,
+    ): Double? {
+        if (prev == null || rawDtMs !in (MAX_INTEGRATION_GAP_MS + 1L)..MAX_BRIDGED_GAP_MS) return null
+        val bothOffCharger = !prev.isActivelyCharging &&
+            !current.isActivelyCharging &&
+            prev.pluggedType == PluggedType.NONE &&
+            current.pluggedType == PluggedType.NONE &&
+            current.status == ChargeStatus.DISCHARGING
+        if (!bothOffCharger) return null
+        if (current.levelPercent > prev.levelPercent) return null
+        if (prev.chargeCounterUah <= 0L || current.chargeCounterUah <= 0L) return null
+        val dqUah = prev.chargeCounterUah - current.chargeCounterUah
+        if (dqUah <= 0L) return null
+        val gapMah = dqUah / 1_000.0
+        val maxPlausibleDropPct = (prev.levelPercent - current.levelPercent + 3).coerceIn(3, 100)
+        val maxPlausibleMah = (maxPlausibleDropPct / 100.0) * calibration.effectiveDesignCapacityMah
+        return gapMah.takeIf { it <= maxPlausibleMah }
+    }
+
+    companion object {
+        private const val MAX_INTEGRATION_GAP_MS = 300_000L
+        private const val MAX_BRIDGED_GAP_MS = 12 * 3_600_000L
     }
 
     private fun buildHealthMeasurement(

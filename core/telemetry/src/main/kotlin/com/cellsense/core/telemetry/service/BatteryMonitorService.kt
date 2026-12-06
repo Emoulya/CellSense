@@ -164,10 +164,13 @@ class BatteryMonitorService : LifecycleService() {
                         startMs = transition.intervalStartMs,
                         endMs = transition.intervalEndMs,
                         isScreenOn = transition.wasScreenOn,
-                    )
+                    ).map { slice ->
+                        slice.copy(isDrainMeasured = transition.isDrainMeasured)
+                    }
                     usageRepository.recordUsageSlices(
                         slices = slices,
                         totalDrainMah = transition.intervalDrainMah,
+                        monitoredDeltaMs = transition.monitoredDeltaMs,
                     )
                     if (forceFlush) {
                         usageRepository.flushUsageBuffer()

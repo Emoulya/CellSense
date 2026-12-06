@@ -5,7 +5,6 @@ import com.cellsense.core.model.SystemAppForegroundUsage
 import com.cellsense.core.model.SystemDailyUsageSummary
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
 
 internal enum class UsageEventKind {
     RESUMED,
@@ -27,12 +26,13 @@ internal data class ReplayUsageEvent(
 
 /**
  * Pure deterministic event-replay engine for Android UsageEvents.
- * Resolves two major attribution bugs:
- * 1) Avoids arbitrary short-lookback cutoffs (e.g. 2 min) by keeping active foreground stack
- *    continuous across long reading/video sessions until paused, stopped, locked, or screen-off.
- * 2) Splits intervals cleanly across actual event timestamps and local midnight boundaries.
+ * Guarantees parity between [LiveCursor] (interval attribution) and [replayDailySummaries]
+ * (daily audit replay) through a single shared [ReplayStateTracker].
  */
 internal object UsageEventsReplayEngine {
+
+    const val SESSION_MERGE_GAP_MS: Long = 5_000L
+    const val MAX_EMPTY_INTERACTIVE_GAP_MS: Long = 300_000L
 
     private val SYSTEM_OVERLAY_PACKAGES = setOf(
         "com.android.systemui",
@@ -44,114 +44,29 @@ internal object UsageEventsReplayEngine {
         launcherPackages: Set<String>,
     ): Boolean = packageName in SYSTEM_OVERLAY_PACKAGES || packageName in launcherPackages
 
-    /**
-     * Stateful cursor tracking active resumed components across continuous service intervals.
-     */
-    class LiveCursor {
-        private val activeStack = ArrayList<Pair<String, String>>() // componentKey -> packageName
-        private var lastEventTimestampMs: Long = 0L
-        private var isScreenInteractive: Boolean = true
-        private var isKeyguardLocked: Boolean = false
-
-        val lastProcessedTimestampMs: Long
-            get() = lastEventTimestampMs
+    internal class ReplayStateTracker(
+        initialScreenInteractive: Boolean = true,
+    ) {
+        private val activeStack = ArrayList<Pair<String, String>>()
+        var isScreenInteractive: Boolean = initialScreenInteractive
+            private set
+        var isKeyguardLocked: Boolean = false
+            private set
 
         val currentForegroundPackage: String?
             get() = if (isScreenInteractive && !isKeyguardLocked) activeStack.lastOrNull()?.second else null
 
-        fun advanceAndSlice(
-            events: List<ReplayUsageEvent>,
-            sliceStartMs: Long,
-            sliceEndMs: Long,
-            isScreenOnNow: Boolean,
-            launcherPackages: Set<String>,
-            appLabelResolver: (String) -> String,
-            zoneId: ZoneId = ZoneId.systemDefault(),
-        ): List<ForegroundUsageSlice> {
-            if (sliceEndMs <= sliceStartMs) return emptyList()
+        val isInteractiveUnlocked: Boolean
+            get() = isScreenInteractive && !isKeyguardLocked
 
-            val ordered = events.sortedBy { it.timestampMs }
-            for (ev in ordered) {
-                if (ev.timestampMs < sliceStartMs) {
-                    applyEvent(ev)
-                    if (ev.timestampMs > lastEventTimestampMs) {
-                        lastEventTimestampMs = ev.timestampMs
-                    }
-                }
-            }
-
-            if (!isScreenOnNow) {
-                // Ensure active stack isn't falsely treated as screen-on across missed events.
+        fun forceScreenInteractive(interactive: Boolean) {
+            isScreenInteractive = interactive
+            if (!interactive) {
                 activeStack.clear()
-                isScreenInteractive = false
-                for (ev in ordered) {
-                    if (ev.timestampMs in sliceStartMs..sliceEndMs) {
-                        applyEvent(ev)
-                        if (ev.timestampMs > lastEventTimestampMs) {
-                            lastEventTimestampMs = ev.timestampMs
-                        }
-                    }
-                }
-                return splitByMidnight(
-                    startMs = sliceStartMs,
-                    endMs = sliceEndMs,
-                    packageName = null,
-                    appLabel = null,
-                    isScreenOn = false,
-                    zoneId = zoneId,
-                )
             }
-
-            // Screen is currently interactive; reconcile if previous SCREEN_OFF missed wakeup event.
-            isScreenInteractive = true
-            isKeyguardLocked = false
-
-            val result = mutableListOf<ForegroundUsageSlice>()
-            var cursorMs = sliceStartMs
-
-            for (ev in ordered) {
-                if (ev.timestampMs !in sliceStartMs..sliceEndMs) continue
-                if (ev.timestampMs > cursorMs) {
-                    val pkg = currentAttributedPackage(launcherPackages)
-                    result += splitByMidnight(
-                        startMs = cursorMs,
-                        endMs = ev.timestampMs,
-                        packageName = pkg,
-                        appLabel = pkg?.let(appLabelResolver),
-                        isScreenOn = true,
-                        zoneId = zoneId,
-                    )
-                    cursorMs = ev.timestampMs
-                }
-                applyEvent(ev)
-                if (ev.timestampMs > lastEventTimestampMs) {
-                    lastEventTimestampMs = ev.timestampMs
-                }
-            }
-
-            if (sliceEndMs > cursorMs) {
-                val pkg = currentAttributedPackage(launcherPackages)
-                result += splitByMidnight(
-                    startMs = cursorMs,
-                    endMs = sliceEndMs,
-                    packageName = pkg,
-                    appLabel = pkg?.let(appLabelResolver),
-                    isScreenOn = true,
-                    zoneId = zoneId,
-                )
-            }
-            if (sliceEndMs > lastEventTimestampMs) {
-                lastEventTimestampMs = sliceEndMs
-            }
-            return result
         }
 
-        private fun currentAttributedPackage(launcherPackages: Set<String>): String? {
-            val raw = currentForegroundPackage ?: return null
-            return if (isSystemOverlayPackage(raw, launcherPackages)) null else raw
-        }
-
-        private fun applyEvent(ev: ReplayUsageEvent) {
+        fun applyEvent(ev: ReplayUsageEvent) {
             val key = componentKey(ev.packageName, ev.className)
             when (ev.kind) {
                 UsageEventKind.RESUMED -> {
@@ -191,8 +106,183 @@ internal object UsageEventsReplayEngine {
     }
 
     /**
+     * Stateful cursor tracking active resumed components across continuous service intervals.
+     * Deduplicates overlap-window events via timestamp + intra-millisecond watermark so events
+     * are never re-applied on subsequent ticks.
+     */
+    class LiveCursor {
+        private val tracker = ReplayStateTracker(initialScreenInteractive = false)
+        private var initialized = false
+        private var lastEventTimestampMs: Long = 0L
+        private val eventsAtMaxTimestamp = HashSet<ReplayUsageEvent>()
+
+        val lastProcessedTimestampMs: Long
+            get() = lastEventTimestampMs
+
+        val currentForegroundPackage: String?
+            get() = tracker.currentForegroundPackage
+
+        fun advanceAndSlice(
+            events: List<ReplayUsageEvent>,
+            sliceStartMs: Long,
+            sliceEndMs: Long,
+            isScreenOnNow: Boolean,
+            launcherPackages: Set<String>,
+            appLabelResolver: (String) -> String,
+            isDrainMeasured: Boolean = true,
+            zoneId: ZoneId = ZoneId.systemDefault(),
+        ): List<ForegroundUsageSlice> {
+            if (sliceEndMs <= sliceStartMs) return emptyList()
+
+            val ordered = events.sortedBy { it.timestampMs }
+            if (!initialized) {
+                initialized = true
+                tracker.forceScreenInteractive(isScreenOnNow)
+            }
+
+            var sawScreenEventInWindow = false
+            for (ev in ordered) {
+                if (ev.timestampMs < sliceStartMs && isUnseenEvent(ev)) {
+                    tracker.applyEvent(ev)
+                    markSeen(ev)
+                }
+            }
+
+            val result = ArrayList<ForegroundUsageSlice>(4)
+            var cursorMs = sliceStartMs
+
+            for (ev in ordered) {
+                if (ev.timestampMs !in sliceStartMs..sliceEndMs) continue
+                if (!isUnseenEvent(ev)) continue
+                if (ev.kind == UsageEventKind.SCREEN_ON || ev.kind == UsageEventKind.SCREEN_OFF ||
+                    ev.kind == UsageEventKind.KEYGUARD_SHOWN || ev.kind == UsageEventKind.KEYGUARD_HIDDEN
+                ) {
+                    sawScreenEventInWindow = true
+                }
+                if (ev.timestampMs > cursorMs) {
+                    result += emitCurrentSlice(
+                        startMs = cursorMs,
+                        endMs = ev.timestampMs,
+                        launcherPackages = launcherPackages,
+                        appLabelResolver = appLabelResolver,
+                        isDrainMeasured = isDrainMeasured,
+                        zoneId = zoneId,
+                    )
+                    cursorMs = ev.timestampMs
+                }
+                tracker.applyEvent(ev)
+                markSeen(ev)
+            }
+
+            // Reconcile missed screen-off/screen-on only when no explicit lifecycle event captured it.
+            if (!sawScreenEventInWindow && !tracker.isKeyguardLocked && tracker.isScreenInteractive != isScreenOnNow) {
+                if (!isScreenOnNow) {
+                    tracker.forceScreenInteractive(false)
+                } else if (cursorMs == sliceStartMs) {
+                    tracker.forceScreenInteractive(true)
+                }
+            }
+
+            if (sliceEndMs > cursorMs) {
+                result += emitCurrentSlice(
+                    startMs = cursorMs,
+                    endMs = sliceEndMs,
+                    launcherPackages = launcherPackages,
+                    appLabelResolver = appLabelResolver,
+                    isDrainMeasured = isDrainMeasured,
+                    zoneId = zoneId,
+                )
+            }
+
+            if (sliceEndMs > lastEventTimestampMs) {
+                lastEventTimestampMs = sliceEndMs
+                eventsAtMaxTimestamp.clear()
+            }
+            return result
+        }
+
+        private fun isUnseenEvent(ev: ReplayUsageEvent): Boolean =
+            ev.timestampMs > lastEventTimestampMs ||
+                (ev.timestampMs == lastEventTimestampMs && ev !in eventsAtMaxTimestamp)
+
+        private fun markSeen(ev: ReplayUsageEvent) {
+            if (ev.timestampMs > lastEventTimestampMs) {
+                lastEventTimestampMs = ev.timestampMs
+                eventsAtMaxTimestamp.clear()
+                eventsAtMaxTimestamp.add(ev)
+            } else if (ev.timestampMs == lastEventTimestampMs) {
+                eventsAtMaxTimestamp.add(ev)
+            }
+        }
+
+        private fun emitCurrentSlice(
+            startMs: Long,
+            endMs: Long,
+            launcherPackages: Set<String>,
+            appLabelResolver: (String) -> String,
+            isDrainMeasured: Boolean,
+            zoneId: ZoneId,
+        ): List<ForegroundUsageSlice> {
+            val dur = endMs - startMs
+            if (dur <= 0L) return emptyList()
+            if (!tracker.isInteractiveUnlocked) {
+                return splitByMidnight(
+                    startMs = startMs,
+                    endMs = endMs,
+                    packageName = null,
+                    appLabel = null,
+                    isScreenOn = false,
+                    isDrainMeasured = isDrainMeasured,
+                    isLauncherOrSystemOverlay = false,
+                    zoneId = zoneId,
+                )
+            }
+
+            val rawPkg = tracker.currentForegroundPackage
+            if (rawPkg == null) {
+                val countsAsScreenOn = dur <= MAX_EMPTY_INTERACTIVE_GAP_MS
+                return splitByMidnight(
+                    startMs = startMs,
+                    endMs = endMs,
+                    packageName = null,
+                    appLabel = null,
+                    isScreenOn = countsAsScreenOn,
+                    isDrainMeasured = isDrainMeasured,
+                    isLauncherOrSystemOverlay = countsAsScreenOn,
+                    zoneId = zoneId,
+                )
+            }
+            if (isSystemOverlayPackage(rawPkg, launcherPackages)) {
+                return splitByMidnight(
+                    startMs = startMs,
+                    endMs = endMs,
+                    packageName = null,
+                    appLabel = null,
+                    isScreenOn = true,
+                    isDrainMeasured = isDrainMeasured,
+                    isLauncherOrSystemOverlay = true,
+                    zoneId = zoneId,
+                )
+            }
+            return splitByMidnight(
+                startMs = startMs,
+                endMs = endMs,
+                packageName = rawPkg,
+                appLabel = appLabelResolver(rawPkg),
+                isScreenOn = true,
+                isDrainMeasured = isDrainMeasured,
+                isLauncherOrSystemOverlay = false,
+                zoneId = zoneId,
+            )
+        }
+    }
+
+    /**
      * Replays UsageEvents over [windowStartMs..nowMs] to compute accurate per-day total screen-on
-     * time and per-app foreground time clipped cleanly at local-timezone midnight boundaries.
+     * time, launcher/unattributed time, per-app foreground durations, session counts, and last used timestamps.
+     *
+     * Invariant for every day with replay coverage:
+     * screenOnMs == apps.sumOf { it.foregroundMs } + launcherScreenOnMs + unattributedScreenOnMs
      */
     fun replayDailySummaries(
         events: List<ReplayUsageEvent>,
@@ -206,26 +296,41 @@ internal object UsageEventsReplayEngine {
         if (targetEpochDays.isEmpty()) return emptyMap()
         val targetSet = targetEpochDays.toSet()
         val minEpochDay = targetEpochDays.min()
-        val windowStartMs = Instant.ofEpochMilli(0L)
-            .let {
-                java.time.LocalDate.ofEpochDay(minEpochDay)
-                    .atStartOfDay(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
-            }
+        val windowStartMs = java.time.LocalDate.ofEpochDay(minEpochDay)
+            .atStartOfDay(zoneId)
+            .toInstant()
+            .toEpochMilli()
 
         val ordered = events.sortedBy { it.timestampMs }
-        val activeStack = ArrayList<Pair<String, String>>()
-        var screenOn = false
-        var keyguardLocked = false
+        val tracker = ReplayStateTracker(initialScreenInteractive = false)
 
         val perDayScreenOnMs = HashMap<Long, Long>()
+        val perDayLauncherMs = HashMap<Long, Long>()
+        val perDayUnattributedMs = HashMap<Long, Long>()
         val perDayAppMs = HashMap<Long, MutableMap<String, Long>>()
+        val perDayLaunchCount = HashMap<Long, MutableMap<String, Int>>()
+        val perDayLastUsedMs = HashMap<Long, MutableMap<String, Long>>()
+
+        var openSessionPkg: String? = null
+        var openSessionEndMs = 0L
 
         fun recordSegment(startMs: Long, endMs: Long, pkg: String?) {
             val clampedStart = maxOf(startMs, windowStartMs)
             val clampedEnd = minOf(endMs, nowMs)
             if (clampedEnd <= clampedStart) return
+
+            val isUserApp = pkg != null && !isSystemOverlayPackage(pkg, launcherPackages)
+            if (isUserApp) {
+                val startDay = Instant.ofEpochMilli(clampedStart).atZone(zoneId).toLocalDate().toEpochDay()
+                val isNewSession = pkg != openSessionPkg ||
+                    (clampedStart - openSessionEndMs) > SESSION_MERGE_GAP_MS
+                if (isNewSession && startDay in targetSet) {
+                    val countMap = perDayLaunchCount.getOrPut(startDay) { HashMap() }
+                    countMap[pkg] = (countMap[pkg] ?: 0) + 1
+                }
+                openSessionPkg = pkg
+                openSessionEndMs = clampedEnd
+            }
 
             val daySlices = splitByMidnight(
                 startMs = clampedStart,
@@ -235,20 +340,36 @@ internal object UsageEventsReplayEngine {
                 isScreenOn = true,
                 zoneId = zoneId,
             )
+            var sliceCursor = clampedStart
             for (slice in daySlices) {
+                val sliceEnd = sliceCursor + slice.durationMs
+                sliceCursor = sliceEnd
                 if (slice.epochDay !in targetSet) continue
+
                 val addMs = slice.durationMs
-                val attributedPkg = slice.packageName
-                if (attributedPkg != null && isSystemOverlayPackage(attributedPkg, launcherPackages)) {
-                    // Launcher & SystemUI do not belong in user app activity list; count interactive screen time only.
-                    perDayScreenOnMs[slice.epochDay] = (perDayScreenOnMs[slice.epochDay] ?: 0L) + addMs
-                } else {
-                    perDayScreenOnMs[slice.epochDay] = (perDayScreenOnMs[slice.epochDay] ?: 0L) + addMs
-                    if (attributedPkg != null) {
+                perDayScreenOnMs[slice.epochDay] = (perDayScreenOnMs[slice.epochDay] ?: 0L) + addMs
+
+                when {
+                    pkg == null -> {
+                        perDayUnattributedMs[slice.epochDay] = (perDayUnattributedMs[slice.epochDay] ?: 0L) + addMs
+                    }
+                    isSystemOverlayPackage(pkg, launcherPackages) -> {
+                        perDayLauncherMs[slice.epochDay] = (perDayLauncherMs[slice.epochDay] ?: 0L) + addMs
+                    }
+                    else -> {
                         val dayMap = perDayAppMs.getOrPut(slice.epochDay) { HashMap() }
-                        dayMap[attributedPkg] = (dayMap[attributedPkg] ?: 0L) + addMs
+                        dayMap[pkg] = (dayMap[pkg] ?: 0L) + addMs
+                        val lastMap = perDayLastUsedMs.getOrPut(slice.epochDay) { HashMap() }
+                        lastMap[pkg] = maxOf(lastMap[pkg] ?: 0L, sliceEnd)
                     }
                 }
+            }
+        }
+
+        fun closeOpenSessionIfScreenLockedOrOff(kind: UsageEventKind) {
+            if (kind == UsageEventKind.SCREEN_OFF || kind == UsageEventKind.KEYGUARD_SHOWN || kind == UsageEventKind.SHUTDOWN) {
+                openSessionPkg = null
+                openSessionEndMs = 0L
             }
         }
 
@@ -256,64 +377,36 @@ internal object UsageEventsReplayEngine {
         for (ev in ordered) {
             if (ev.timestampMs > nowMs) break
             if (prevTimestamp != Long.MIN_VALUE && ev.timestampMs > prevTimestamp) {
-                val activePkg = activeStack.lastOrNull()?.second
-                val shouldCount = screenOn && !keyguardLocked && activePkg != null
-                if (shouldCount) {
+                val activePkg = tracker.currentForegroundPackage
+                if (tracker.isInteractiveUnlocked && activePkg != null) {
                     recordSegment(prevTimestamp, ev.timestampMs, activePkg)
-                } else if (screenOn && !keyguardLocked) {
-                    // Screen interactive on home screen / transition; record only short (<5m) gaps cleanly
+                } else if (tracker.isInteractiveUnlocked) {
                     val gapMs = ev.timestampMs - prevTimestamp
-                    if (gapMs <= 300_000L) {
+                    if (gapMs <= MAX_EMPTY_INTERACTIVE_GAP_MS) {
                         recordSegment(prevTimestamp, ev.timestampMs, null)
                     }
                 }
             }
             prevTimestamp = ev.timestampMs
-
-            val key = componentKey(ev.packageName, ev.className)
-            when (ev.kind) {
-                UsageEventKind.RESUMED -> {
-                    activeStack.removeAll { it.first == key }
-                    activeStack.add(key to ev.packageName)
-                    screenOn = true
-                    keyguardLocked = false
-                }
-                UsageEventKind.PAUSED, UsageEventKind.STOPPED -> {
-                    if (ev.className.isNullOrBlank()) {
-                        activeStack.removeAll { it.second == ev.packageName }
-                    } else {
-                        activeStack.removeAll { it.first == key }
-                    }
-                }
-                UsageEventKind.SCREEN_ON -> screenOn = true
-                UsageEventKind.SCREEN_OFF -> {
-                    screenOn = false
-                    activeStack.clear()
-                }
-                UsageEventKind.KEYGUARD_SHOWN -> {
-                    keyguardLocked = true
-                    activeStack.clear()
-                }
-                UsageEventKind.KEYGUARD_HIDDEN -> {
-                    keyguardLocked = false
-                    screenOn = true
-                }
-                UsageEventKind.SHUTDOWN -> {
-                    screenOn = false
-                    activeStack.clear()
-                }
-            }
+            tracker.applyEvent(ev)
+            closeOpenSessionIfScreenLockedOrOff(ev.kind)
         }
 
-        if (isScreenOnNow && !keyguardLocked && prevTimestamp != Long.MIN_VALUE && nowMs > prevTimestamp) {
-            val activePkg = activeStack.lastOrNull()?.second
+        if (isScreenOnNow && !tracker.isKeyguardLocked && prevTimestamp != Long.MIN_VALUE && nowMs > prevTimestamp) {
+            val activePkg = tracker.currentForegroundPackage
             if (activePkg != null) {
                 recordSegment(prevTimestamp, nowMs, activePkg)
+            } else if ((nowMs - prevTimestamp) <= MAX_EMPTY_INTERACTIVE_GAP_MS) {
+                recordSegment(prevTimestamp, nowMs, null)
             }
         }
+
+        val lastTs = ordered.lastOrNull { it.timestampMs <= nowMs }?.timestampMs ?: nowMs
 
         return targetEpochDays.associateWith { epochDay ->
             val appMap = perDayAppMs[epochDay].orEmpty()
+            val launchMap = perDayLaunchCount[epochDay].orEmpty()
+            val lastUsedMap = perDayLastUsedMs[epochDay].orEmpty()
             val apps = appMap.entries
                 .filter { it.value > 0L }
                 .map { (pkg, ms) ->
@@ -321,6 +414,8 @@ internal object UsageEventsReplayEngine {
                         packageName = pkg,
                         appLabel = appLabelResolver(pkg),
                         foregroundMs = ms,
+                        launchCount = launchMap[pkg] ?: 0,
+                        lastUsedMs = lastUsedMap[pkg],
                     )
                 }
                 .sortedByDescending { it.foregroundMs }
@@ -328,6 +423,9 @@ internal object UsageEventsReplayEngine {
                 epochDay = epochDay,
                 screenOnMs = perDayScreenOnMs[epochDay] ?: 0L,
                 apps = apps,
+                launcherScreenOnMs = perDayLauncherMs[epochDay] ?: 0L,
+                unattributedScreenOnMs = perDayUnattributedMs[epochDay] ?: 0L,
+                lastEventTimestampMs = lastTs,
             )
         }
     }
@@ -338,6 +436,8 @@ internal object UsageEventsReplayEngine {
         packageName: String?,
         appLabel: String?,
         isScreenOn: Boolean,
+        isDrainMeasured: Boolean = true,
+        isLauncherOrSystemOverlay: Boolean = false,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): List<ForegroundUsageSlice> {
         if (endMs <= startMs) return emptyList()
@@ -355,6 +455,8 @@ internal object UsageEventsReplayEngine {
                     appLabel = appLabel,
                     durationMs = dur,
                     isScreenOn = isScreenOn,
+                    isDrainMeasured = isDrainMeasured,
+                    isLauncherOrSystemOverlay = isLauncherOrSystemOverlay,
                 )
             }
             cursor = sliceEnd

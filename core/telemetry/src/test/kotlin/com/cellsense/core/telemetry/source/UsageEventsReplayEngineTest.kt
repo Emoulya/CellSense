@@ -135,5 +135,86 @@ class UsageEventsReplayEngineTest {
         assertEquals("Shinigami Scans", dec5.apps[1].appLabel)
         assertEquals(60 * 60_000L, dec5.apps[1].foregroundMs)
         assertTrue(dec5.apps.none { it.packageName == "com.mi.android.globallauncher" })
+        // Strict invariant: apps + launcher + unattributed == screenOnMs
+        assertEquals(
+            dec5.screenOnMs,
+            dec5.apps.sumOf { it.foregroundMs } + dec5.launcherScreenOnMs + dec5.unattributedScreenOnMs,
+        )
+    }
+
+    @Test
+    fun `LiveCursor and replayDailySummaries produce identical foreground attribution without overlap double-apply`() {
+        val day = LocalDate.of(2026, 12, 6)
+        val t0 = day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val launchers = setOf("com.mi.android.globallauncher")
+
+        val events = listOf(
+            ReplayUsageEvent(t0, "com.android.chrome", "Main", UsageEventKind.RESUMED),
+            ReplayUsageEvent(t0 + 10_000L, "com.android.chrome", "Main", UsageEventKind.PAUSED),
+            ReplayUsageEvent(t0 + 10_000L, "com.mi.android.globallauncher", "Home", UsageEventKind.RESUMED),
+            ReplayUsageEvent(t0 + 12_000L, "com.mi.android.globallauncher", "Home", UsageEventKind.PAUSED),
+            ReplayUsageEvent(t0 + 12_000L, "com.android.chrome", "Tab2", UsageEventKind.RESUMED),
+            ReplayUsageEvent(t0 + 20_000L, "android", null, UsageEventKind.KEYGUARD_SHOWN),
+            // Keyguard stays locked even if screen-interactive until KEYGUARD_HIDDEN
+            ReplayUsageEvent(t0 + 25_000L, "android", null, UsageEventKind.SCREEN_ON),
+            ReplayUsageEvent(t0 + 35_000L, "android", null, UsageEventKind.KEYGUARD_HIDDEN),
+            ReplayUsageEvent(t0 + 35_000L, "com.whatsapp", "Chat", UsageEventKind.RESUMED),
+            ReplayUsageEvent(t0 + 42_000L, "android", null, UsageEventKind.SCREEN_OFF),
+        )
+
+        val replay = UsageEventsReplayEngine.replayDailySummaries(
+            events = events,
+            targetEpochDays = listOf(day.toEpochDay()),
+            nowMs = t0 + 45_000L,
+            isScreenOnNow = false,
+            launcherPackages = launchers,
+            appLabelResolver = { it },
+            zoneId = zone,
+        )[day.toEpochDay()]!!
+
+        // Simulate 1s overlapping live polls feeding 1_000ms lookback overlap on every tick!
+        val cursor = UsageEventsReplayEngine.LiveCursor()
+        val livePerPkg = HashMap<String, Long>()
+        var liveScreenOn = 0L
+        var liveLauncher = 0L
+        var tickStart = t0
+        while (tickStart < t0 + 45_000L) {
+            val tickEnd = tickStart + 5_000L
+            val windowEvents = events.filter { it.timestampMs in (tickStart - 1_000L)..tickEnd }
+            val isOnNow = tickEnd < t0 + 42_000L
+            val slices = cursor.advanceAndSlice(
+                events = windowEvents,
+                sliceStartMs = tickStart,
+                sliceEndMs = tickEnd,
+                isScreenOnNow = isOnNow,
+                launcherPackages = launchers,
+                appLabelResolver = { it },
+                zoneId = zone,
+            )
+            for (s in slices) {
+                if (s.isScreenOn) {
+                    liveScreenOn += s.durationMs
+                    if (s.isLauncherOrSystemOverlay) {
+                        liveLauncher += s.durationMs
+                    } else if (s.packageName != null) {
+                        livePerPkg[s.packageName!!] = (livePerPkg[s.packageName!!] ?: 0L) + s.durationMs
+                    }
+                }
+            }
+            tickStart = tickEnd
+        }
+
+        assertEquals(18_000L, replay.apps.first { it.packageName == "com.android.chrome" }.foregroundMs)
+        assertEquals(7_000L, replay.apps.first { it.packageName == "com.whatsapp" }.foregroundMs)
+        // Session merging: Chrome -> Launcher (2s < 5s) -> Chrome Tab2 = 1 launch!
+        assertEquals(1, replay.apps.first { it.packageName == "com.android.chrome" }.launchCount)
+        assertEquals(t0 + 20_000L, replay.apps.first { it.packageName == "com.android.chrome" }.lastUsedMs)
+        assertEquals(1, replay.apps.first { it.packageName == "com.whatsapp" }.launchCount)
+
+        // Parity between LiveCursor and replayDailySummaries:
+        assertEquals(replay.screenOnMs, liveScreenOn)
+        assertEquals(replay.launcherScreenOnMs, liveLauncher)
+        assertEquals(18_000L, livePerPkg["com.android.chrome"])
+        assertEquals(7_000L, livePerPkg["com.whatsapp"])
     }
 }
