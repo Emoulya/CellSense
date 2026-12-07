@@ -1,0 +1,167 @@
+package com.cellsense.core.data.repository
+
+import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.cash.turbine.test
+import com.cellsense.core.database.CellSenseDatabase
+import com.cellsense.core.datastore.PreferencesDataSource
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.model.BatterySnapshot
+import com.cellsense.core.model.ChargeStatus
+import com.cellsense.core.model.ChargingSession
+import com.cellsense.core.model.PluggedType
+import com.cellsense.core.model.ThermalCondition
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class DefaultSessionRepositoryTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var db: CellSenseDatabase
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, CellSenseDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun `charge cycles persist permanently across clearChargeHistory and 31d pruning without double counting`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { tempFolder.newFile("session_cycles.preferences_pb") },
+        )
+        val prefs = PreferencesDataSource(dataStore)
+        prefs.setDetectedDesignCapacity(5_000)
+
+        val liveFlow = MutableStateFlow(
+            BatterySnapshot(
+                timestampMs = 500_000L,
+                levelPercent = 80,
+                voltageMv = 4_100,
+                rawCurrentUa = 0L,
+                normalizedCurrentUa = 0L,
+                powerMw = 0,
+                tempDeciC = 300,
+                chargeCounterUah = 4_000_000L,
+                energyCounterNwh = 0L,
+                status = ChargeStatus.DISCHARGING,
+                pluggedType = PluggedType.NONE,
+                healthCondition = ThermalCondition.GOOD,
+                technology = "Li-poly",
+                hardwareCycleCount = null,
+                systemChargeTimeRemainingMs = null,
+                isScreenOn = true,
+            ),
+        )
+        val telemetryRepo = mockk<BatteryTelemetryRepository> {
+            every { liveSnapshot } returns liveFlow
+        }
+
+        val repo = DefaultSessionRepository(
+            sessionDao = db.sessionDao(),
+            preferencesDataSource = prefs,
+            telemetryRepository = telemetryRepo,
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+        )
+
+        // Start ongoing charging session (0 mAh initially) and update to 5,000 mAh (1 cycle) before closing
+        val id = repo.saveChargingSession(
+            ChargingSession(
+                startTimeMs = 1_000L,
+                endTimeMs = 1_000L,
+                startLevelPct = 10,
+                endLevelPct = 10,
+                startChargeCounterUah = 500_000L,
+                endChargeCounterUah = 500_000L,
+                integratedMah = 0.0,
+                avgPowerWatts = 15.0,
+                peakPowerWatts = 18.0,
+                peakPowerLevelPct = 20,
+                maxTempC = 36.0,
+                peakTempLevelPct = 40,
+                pluggedType = PluggedType.AC,
+                isValidForHealth = false,
+                isOngoing = true,
+            ),
+        )
+        repo.saveChargingSession(
+            ChargingSession(
+                id = id,
+                startTimeMs = 1_000L,
+                endTimeMs = 100_000L,
+                startLevelPct = 10,
+                endLevelPct = 100,
+                startChargeCounterUah = 500_000L,
+                endChargeCounterUah = 5_500_000L,
+                integratedMah = 5_000.0,
+                avgPowerWatts = 15.0,
+                peakPowerWatts = 18.0,
+                peakPowerLevelPct = 20,
+                maxTempC = 36.0,
+                peakTempLevelPct = 40,
+                pluggedType = PluggedType.AC,
+                isValidForHealth = true,
+                isOngoing = false,
+            ),
+        )
+
+        // Second cycle (+5,000 mAh directly saved as closed) -> total 2 cycles
+        repo.saveChargingSession(
+            ChargingSession(
+                startTimeMs = 200_000L,
+                endTimeMs = 300_000L,
+                startLevelPct = 5,
+                endLevelPct = 100,
+                startChargeCounterUah = 250_000L,
+                endChargeCounterUah = 5_250_000L,
+                integratedMah = 5_000.0,
+                avgPowerWatts = 15.0,
+                peakPowerWatts = 18.0,
+                peakPowerLevelPct = 20,
+                maxTempC = 36.0,
+                peakTempLevelPct = 40,
+                pluggedType = PluggedType.AC,
+                isValidForHealth = true,
+                isOngoing = false,
+            ),
+        )
+
+        // Clear charge history deletes DB rows -> cycles MUST stay 2!
+        repo.clearChargeHistory()
+        db.sessionDao().deleteOldChargingSessions(Long.MAX_VALUE)
+
+        repo.observeHealthSummary().test {
+            val summary = awaitItem()
+            assertEquals(2, summary.chargeCycles)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+}

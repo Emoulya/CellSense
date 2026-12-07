@@ -22,7 +22,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import javax.inject.Inject
@@ -39,6 +42,9 @@ class DefaultSessionRepository @Inject constructor(
 
     private val _chargeHistoryEpoch = MutableStateFlow(0L)
     override val chargeHistoryEpoch: Flow<Long> = _chargeHistoryEpoch.asStateFlow()
+    private val cycleSeedMutex = Mutex()
+    @Volatile
+    private var cycleSeedDone = false
 
     override fun observeLatestChargingSession(): Flow<ChargingSession?> =
         sessionDao.observeLatestChargingSession().map { it?.toDomain() }
@@ -67,10 +73,11 @@ class DefaultSessionRepository @Inject constructor(
 
     override fun observeHealthSummary(): Flow<HealthSummary> = combine(
         sessionDao.observeHealthMeasurements(),
-        sessionDao.observeChargingSessionsSince(0L),
+        sessionDao.observeLatestChargingSession(),
+        preferencesDataSource.accumulatedChargedMah,
         preferencesDataSource.userPreferences,
         telemetryRepository.liveSnapshot,
-    ) { measurementEntities, chargingEntities, prefs, snapshot ->
+    ) { measurementEntities, latestCharging, accumulatedClosedMah, prefs, snapshot ->
         val rawMeasurements = measurementEntities.map { it.toDomain() }
         val designCap = prefs.calibration.resolvedDesignCapacityMah
         val measurements = if (designCap != null) {
@@ -98,10 +105,18 @@ class DefaultSessionRepository @Inject constructor(
 
         val validCount = measurements.count { it.deltaSocPct >= CoulombHealthCalculator.MIN_VALID_DELTA_SOC }
         val lastMeasurement = measurements.lastOrNull()
+        val ongoingMah = if (latestCharging?.isOngoing == true) {
+            sessionChargedMah(
+                integratedMah = latestCharging.integratedMah,
+                startChargeCounterUah = latestCharging.startChargeCounterUah,
+                endChargeCounterUah = latestCharging.endChargeCounterUah,
+            )
+        } else {
+            0.0
+        }
+        val totalChargedMah = accumulatedClosedMah + ongoingMah
         val localAccumulatedCycles = if (designCap != null && designCap > 0) {
-            (chargingEntities.sumOf {
-                maxOf(it.integratedMah, (it.endChargeCounterUah - it.startChargeCounterUah).coerceAtLeast(0L) / 1_000.0)
-            } / designCap).roundToInt()
+            (totalChargedMah / designCap).roundToInt()
         } else {
             0
         }
@@ -120,23 +135,74 @@ class DefaultSessionRepository @Inject constructor(
             reportedCondition = snapshot.healthCondition,
             historyTrend = measurements,
         )
-    }.flowOn(defaultDispatcher)
+    }
+        .onStart { ensureCycleAccumulatorSeeded() }
+        .flowOn(defaultDispatcher)
 
     override suspend fun getOngoingChargingSession(): ChargingSession? = withContext(ioDispatcher) {
         sessionDao.getOngoingChargingSession()?.toDomain()
     }
 
     override suspend fun saveChargingSession(session: ChargingSession): Long = withContext(ioDispatcher) {
+        val shouldRecordCycles = if (!session.isOngoing) {
+            ensureCycleAccumulatorSeeded()
+            if (session.id != 0L) {
+                sessionDao.getChargingSessionById(session.id)?.isOngoing == true
+            } else {
+                true
+            }
+        } else {
+            false
+        }
+
         val entity = session.toEntity()
-        if (session.id == 0L) {
+        val savedId = if (session.id == 0L) {
             sessionDao.insertChargingSession(entity)
         } else {
             sessionDao.updateChargingSession(entity)
             session.id
         }
+
+        if (shouldRecordCycles) {
+            val gainedMah = sessionChargedMah(
+                integratedMah = session.integratedMah,
+                startChargeCounterUah = session.startChargeCounterUah,
+                endChargeCounterUah = session.endChargeCounterUah,
+            )
+            preferencesDataSource.addChargedMah(gainedMah)
+        }
+        savedId
     }
 
+    private suspend fun ensureCycleAccumulatorSeeded() {
+        if (cycleSeedDone) return
+        cycleSeedMutex.withLock {
+            if (cycleSeedDone) return
+            val closedTotalMah = withContext(ioDispatcher) {
+                sessionDao.getClosedChargingSessions().sumOf { entity ->
+                    sessionChargedMah(
+                        integratedMah = entity.integratedMah,
+                        startChargeCounterUah = entity.startChargeCounterUah,
+                        endChargeCounterUah = entity.endChargeCounterUah,
+                    )
+                }
+            }
+            preferencesDataSource.seedAccumulatedChargedMahIfNeeded(closedTotalMah)
+            cycleSeedDone = true
+        }
+    }
+
+    private fun sessionChargedMah(
+        integratedMah: Double,
+        startChargeCounterUah: Long,
+        endChargeCounterUah: Long,
+    ): Double = maxOf(
+        integratedMah.coerceAtLeast(0.0),
+        (endChargeCounterUah - startChargeCounterUah).coerceAtLeast(0L) / 1_000.0,
+    )
+
     override suspend fun clearChargeHistory() = withContext(ioDispatcher) {
+        ensureCycleAccumulatorSeeded()
         sessionDao.clearAllChargingSessions()
         _chargeHistoryEpoch.update { it + 1L }
     }

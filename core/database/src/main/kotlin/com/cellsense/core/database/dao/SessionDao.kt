@@ -22,6 +22,12 @@ interface SessionDao {
     @Query("SELECT * FROM charging_sessions WHERE isOngoing = 1 ORDER BY startTimeMs DESC LIMIT 1")
     suspend fun getOngoingChargingSession(): ChargingSessionEntity?
 
+    @Query("SELECT * FROM charging_sessions WHERE id = :id LIMIT 1")
+    suspend fun getChargingSessionById(id: Long): ChargingSessionEntity?
+
+    @Query("SELECT * FROM charging_sessions WHERE isOngoing = 0")
+    suspend fun getClosedChargingSessions(): List<ChargingSessionEntity>
+
     @Query("SELECT * FROM charging_sessions ORDER BY startTimeMs DESC LIMIT 1")
     fun observeLatestChargingSession(): Flow<ChargingSessionEntity?>
 

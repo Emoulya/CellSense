@@ -19,6 +19,9 @@ dependencies {
     ksp(libs.androidx.hilt.compiler)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.androidx.room.runtime)
+    testImplementation(libs.androidx.room.ktx)
+    testImplementation(libs.androidx.datastore.preferences)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.robolectric)
 }
