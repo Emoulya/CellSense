@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -139,8 +140,14 @@ fun CellSenseAppShell(
         }
     }
 
+    val latestIsCharging by rememberUpdatedState(isCharging)
+    val latestOnSelectLanguage by rememberUpdatedState(onSelectLanguageOverride)
+    val latestOnSelectTheme by rememberUpdatedState(onSelectThemeOverride)
+    val hasLanguageOverride = onSelectLanguageOverride != null
+    val hasThemeOverride = onSelectThemeOverride != null
+
     val detailDurationMs = if (reducedMotion) 0 else DETAIL_SLIDE_DURATION_MS
-    val navEntryProvider = remember(backStack) {
+    val navEntryProvider = remember(backStack, hasLanguageOverride, hasThemeOverride) {
         entryProvider<NavKey> {
             entry<HomeRoute> {
                 val canReturnToHome by remember {
@@ -172,7 +179,7 @@ fun CellSenseAppShell(
                             selectedRouteProvider = {
                                 TopLevelTab.entries.getOrElse(pagerState.targetPage) { TopLevelTab.HOME }.route
                             },
-                            isCharging = isCharging,
+                            isCharging = latestIsCharging,
                             onTabSelected = { targetRoute ->
                                 TopLevelTab.entries.firstOrNull { it.route == targetRoute }?.let(::animateToTab)
                             },
@@ -215,8 +222,16 @@ fun CellSenseAppShell(
                             },
                             settingsContent = {
                                 FeatureSettingsRoute(
-                                    onLanguageSelectedOverride = onSelectLanguageOverride,
-                                    onThemeSelectedOverride = onSelectThemeOverride,
+                                    onLanguageSelectedOverride = if (hasLanguageOverride) {
+                                        { lang -> latestOnSelectLanguage?.invoke(lang) }
+                                    } else {
+                                        null
+                                    },
+                                    onThemeSelectedOverride = if (hasThemeOverride) {
+                                        { theme -> latestOnSelectTheme?.invoke(theme) }
+                                    } else {
+                                        null
+                                    },
                                 )
                             },
                         )
