@@ -264,6 +264,26 @@ data class SystemDailyUsageSummary(
     val lastEventTimestampMs: Long = 0L,
 )
 
+data class DailyAppUsageDetail(
+    val epochDay: Long,
+    val appUsage: AppUsageDrain?,
+    val dayScreenOnMs: Long,
+    val dayScreenOffMs: Long,
+    val dayTotalDrainMah: Double,
+)
+
+data class AppUsageHistory(
+    val packageName: String,
+    val appLabel: String,
+    val bucketKind: UsageBucketKind,
+    val days: List<DailyAppUsageDetail>,
+    val sevenDaySummary: AppUsageDrain?,
+    val sevenDayScreenOnMs: Long,
+    val sevenDayScreenOffMs: Long,
+    val deviceScreenOnAvgMa: Double?,
+    val deviceScreenOffAvgMa: Double?,
+)
+
 data class MetricStatistics(
     val average: Double,
     val minimum: Double,

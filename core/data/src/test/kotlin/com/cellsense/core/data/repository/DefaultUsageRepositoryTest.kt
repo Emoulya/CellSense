@@ -231,4 +231,124 @@ class DefaultUsageRepositoryTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `observeAppUsageHistory builds 7-day history with device averages and folds legacy standby`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val today = LocalDate.now().toEpochDay()
+        val twoDaysAgo = today - 2L
+
+        val dbApps = listOf(
+            // Today user app: 2h total (1h measured = 500 mAh)
+            AppDrainDailyEntity(
+                epochDay = today,
+                packageName = "com.google.android.youtube",
+                appLabel = "YouTube",
+                foregroundMs = 7_200_000L,
+                measuredMah = 500.0,
+                isSystemOrBackground = false,
+                measuredForegroundMs = 3_600_000L,
+                launchCount = 6,
+                lastUsedMs = 1_500_000L,
+                attributionVersion = 2,
+            ),
+            // Two days ago (not re-summarized by OS events -> read straight from Room)
+            AppDrainDailyEntity(
+                epochDay = twoDaysAgo,
+                packageName = "com.google.android.youtube",
+                appLabel = "YouTube",
+                foregroundMs = 1_800_000L,
+                measuredMah = 150.0,
+                isSystemOrBackground = false,
+                measuredForegroundMs = 1_800_000L,
+                launchCount = 2,
+                lastUsedMs = 900_000L,
+                attributionVersion = 2,
+            ),
+            // Legacy v1 background bucket on twoDaysAgo
+            AppDrainDailyEntity(
+                epochDay = twoDaysAgo,
+                packageName = DefaultUsageRepository.SYSTEM_BACKGROUND_PKG,
+                appLabel = "System & Background",
+                foregroundMs = 5_000L,
+                measuredMah = 120.0,
+                isSystemOrBackground = true,
+                attributionVersion = 1,
+            ),
+        )
+        val dbDaily = listOf(
+            DailyScreenUsageEntity(twoDaysAgo, screenOnMs = 10_000_000L, screenOffMs = 20_000_000L, totalDrainMah = 900.0, screenOnSource = ScreenOnSource.SYSTEM_EVENTS.code),
+            DailyScreenUsageEntity(today, screenOnMs = 14_400_000L, screenOffMs = 18_000_000L, totalDrainMah = 1_200.0, screenOnSource = ScreenOnSource.SYSTEM_EVENTS.code),
+        )
+
+        val usageDao = mockk<UsageDao>(relaxed = true) {
+            every { observeDailyScreenUsageSince(any()) } returns flowOf(dbDaily)
+            every { observeAppDrainForPackage("com.google.android.youtube", any()) } returns flowOf(
+                dbApps.filter { it.packageName == "com.google.android.youtube" },
+            )
+            every { observeAppDrainSince(any()) } returns flowOf(dbApps)
+        }
+        val sessionDao = mockk<SessionDao>(relaxed = true) {
+            // Global screen-on avg = 600 mAh / 2h = 300 mA; screen-off avg = 100 mAh / 2h = 50 mA
+            every { observeDischargeSessionsSince(any()) } returns flowOf(
+                listOf(
+                    DischargeSessionEntity(
+                        id = 1L,
+                        startTimeMs = 1_000L,
+                        endTimeMs = 14_401_000L,
+                        startLevelPct = 90,
+                        endLevelPct = 76,
+                        usedMah = 700.0,
+                        avgTempC = 33.0,
+                        maxTempC = 35.0,
+                        screenOnDurationMs = 7_200_000L,
+                        screenOnUsedMah = 600.0,
+                        screenOnDropPct = 12,
+                        screenOffDurationMs = 7_200_000L,
+                        screenOffUsedMah = 100.0,
+                        screenOffDropPct = 2,
+                        isOngoing = false,
+                    ),
+                ),
+            )
+        }
+        val fgSource = mockk<ForegroundAppSource>(relaxed = true) {
+            every { hasUsageAccess() } returns true
+        }
+
+        val repo = DefaultUsageRepository(
+            usageDao = usageDao,
+            sessionDao = sessionDao,
+            foregroundAppSource = fgSource,
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+        )
+
+        repo.observeAppUsageHistory("com.google.android.youtube", days = 7).test {
+            val history = awaitItem()
+            assertEquals("YouTube", history.appLabel)
+            assertEquals(UsageBucketKind.USER_APP, history.bucketKind)
+            assertEquals(7, history.days.size)
+            assertEquals(300.0, history.deviceScreenOnAvgMa!!, 0.5)
+            assertEquals(50.0, history.deviceScreenOffAvgMa!!, 0.5)
+
+            // 7-day summary: 2.5h foreground, 1.5h measured = 650 mAh -> 433.3 mA rate -> ~1083 mAh
+            val summary = history.sevenDaySummary!!
+            assertEquals(9_000_000L, summary.foregroundMs)
+            assertEquals(8, summary.launchCount)
+            assertTrue(summary.isEstimated)
+            assertEquals(1083.3, summary.estimatedMah, 1.0)
+            assertEquals(1_500_000L, summary.lastUsedMs)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        repo.observeAppUsageHistory(DefaultUsageRepository.SCREEN_OFF_STANDBY_PKG, days = 7).test {
+            val standbyHistory = awaitItem()
+            assertEquals(UsageBucketKind.SCREEN_OFF_STANDBY, standbyHistory.bucketKind)
+            val twoDaysAgoEntry = standbyHistory.days.first { it.epochDay == twoDaysAgo }
+            assertEquals(120.0, twoDaysAgoEntry.appUsage!!.measuredMah, 0.01)
+            assertEquals(0L, twoDaysAgoEntry.appUsage!!.foregroundMs)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
