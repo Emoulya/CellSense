@@ -5,6 +5,7 @@ import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.model.AppUsageDrain
+import com.cellsense.core.model.AppUsageHistory
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargingSession
 import com.cellsense.core.model.DailyScreenUsage
@@ -148,6 +149,21 @@ class ObserveUsageDashboardUseCase @Inject constructor(
             )
         }
     }
+}
+
+class ObserveAppUsageDetailUseCase @Inject constructor(
+    private val usageRepository: UsageRepository,
+) {
+    fun hasUsagePermission(): Boolean = usageRepository.hasUsageAccessPermission()
+
+    suspend fun refreshSystemUsage(days: Int = 7) {
+        usageRepository.refreshSystemUsageSnapshot(days)
+    }
+
+    operator fun invoke(
+        packageName: String,
+        days: Int = 7,
+    ): Flow<AppUsageHistory> = usageRepository.observeAppUsageHistory(packageName, days)
 }
 
 class ObserveLatestSessionsUseCase @Inject constructor(

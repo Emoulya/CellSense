@@ -2,6 +2,7 @@ package com.cellsense.core.domain.repository
 
 import com.cellsense.core.model.AppLanguage
 import com.cellsense.core.model.AppUsageDrain
+import com.cellsense.core.model.AppUsageHistory
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargingSession
 import com.cellsense.core.model.CurrentPolarityMode
@@ -80,6 +81,20 @@ interface UsageRepository {
     fun observeAppUsageBreakdown(days: Int = 7): Flow<List<AppUsageDrain>>
     fun observeAppUsageBreakdownForDay(epochDay: Long): Flow<List<AppUsageDrain>> =
         observeAppUsageBreakdown(days = 7)
+    fun observeAppUsageHistory(packageName: String, days: Int = 7): Flow<AppUsageHistory> =
+        kotlinx.coroutines.flow.flowOf(
+            AppUsageHistory(
+                packageName = packageName,
+                appLabel = packageName,
+                bucketKind = com.cellsense.core.model.UsageBucketKind.USER_APP,
+                days = emptyList(),
+                sevenDaySummary = null,
+                sevenDayScreenOnMs = 0L,
+                sevenDayScreenOffMs = 0L,
+                deviceScreenOnAvgMa = null,
+                deviceScreenOffAvgMa = null,
+            ),
+        )
     fun hasUsageAccessPermission(): Boolean
     suspend fun refreshSystemUsageSnapshot(days: Int = 7) {}
     suspend fun recordUsageSlices(

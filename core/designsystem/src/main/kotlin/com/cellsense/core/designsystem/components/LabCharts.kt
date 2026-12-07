@@ -787,6 +787,7 @@ fun DailyBarChart(
     barColor: Color,
     modifier: Modifier = Modifier,
     yAxisLabels: ImmutableList<String> = persistentListOf(),
+    minBarFraction: Float = 0.04f,
 ) {
     val colors = CellSenseTheme.colors
     val reducedMotion = CellSenseTheme.isReducedMotion
@@ -839,7 +840,7 @@ fun DailyBarChart(
             ) {
                 entries.forEachIndexed { index, entry ->
                     val isSelected = index == selectedIndex
-                    val targetFraction = entry.fraction.coerceIn(0.04f, 1f)
+                    val targetFraction = entry.fraction.coerceIn(minBarFraction, 1f)
                     val animatedFraction by animateFloatAsState(
                         targetValue = targetFraction,
                         animationSpec = tween(
@@ -870,14 +871,17 @@ fun DailyBarChart(
                                 .height(barAreaHeight),
                             contentAlignment = Alignment.BottomCenter,
                         ) {
+                            val resolvedBarColor = when {
+                                isSelected -> barColor
+                                entry.fraction <= 0f && minBarFraction < 0.04f -> barColor.copy(alpha = 0.14f)
+                                else -> barColor.copy(alpha = 0.30f)
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(0.76f)
                                     .fillMaxHeight(animatedFraction)
                                     .clip(CellSenseTheme.shapes.barTop)
-                                    .background(
-                                        if (isSelected) barColor else barColor.copy(alpha = 0.30f),
-                                    ),
+                                    .background(resolvedBarColor),
                             )
                         }
                         Text(

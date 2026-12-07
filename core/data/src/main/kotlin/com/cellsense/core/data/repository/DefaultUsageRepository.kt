@@ -11,6 +11,8 @@ import com.cellsense.core.database.entity.DischargeSessionEntity
 import com.cellsense.core.domain.repository.ForegroundAppSource
 import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.model.AppUsageDrain
+import com.cellsense.core.model.AppUsageHistory
+import com.cellsense.core.model.DailyAppUsageDetail
 import com.cellsense.core.model.DailyScreenUsage
 import com.cellsense.core.model.ForegroundUsageSlice
 import com.cellsense.core.model.ScreenOnSource
@@ -80,7 +82,7 @@ class DefaultUsageRepository @Inject constructor(
                     val hasSys = sys != null && sys.screenOnMs > 0L
                     DailyScreenUsage(
                         epochDay = day,
-                        screenOnMs = if (hasSys) sys!!.screenOnMs else (db?.screenOnMs ?: 0L),
+                        screenOnMs = if (hasSys) sys.screenOnMs else (db?.screenOnMs ?: 0L),
                         screenOffMs = db?.screenOffMs ?: 0L,
                         totalDrainMah = db?.totalDrainMah ?: 0.0,
                         screenOnSource = if (hasSys) {
@@ -120,15 +122,7 @@ class DefaultUsageRepository @Inject constructor(
                         aggregated[row.packageName] = if (existing == null) {
                             row
                         } else {
-                            existing.copy(
-                                epochDay = maxOf(existing.epochDay, row.epochDay),
-                                foregroundMs = existing.foregroundMs + row.foregroundMs,
-                                measuredForegroundMs = existing.measuredForegroundMs + row.measuredForegroundMs,
-                                measuredMah = existing.measuredMah + row.measuredMah,
-                                launchCount = existing.launchCount + row.launchCount,
-                                lastUsedMs = maxNullable(existing.lastUsedMs, row.lastUsedMs),
-                                attributionVersion = maxOf(existing.attributionVersion, row.attributionVersion),
-                            )
+                            mergeAppAggregate(existing, row)
                         }
                     }
                 }
@@ -150,6 +144,96 @@ class DefaultUsageRepository @Inject constructor(
                 dbEntries = dayEntries,
                 sysSummary = sysSummaries[epochDay],
             ).map { enrichAppDrain(it, globalRateMa) }
+        }.flowOn(defaultDispatcher)
+    }
+
+    override fun observeAppUsageHistory(packageName: String, days: Int): Flow<AppUsageHistory> {
+        val spanDays = (days - 1).coerceAtLeast(0)
+        return currentEpochDayFlow.flatMapLatest { today ->
+            val since = today - spanDays
+            val sinceMs = LocalDate.ofEpochDay(since).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val appFlow = if (packageName == SCREEN_OFF_STANDBY_PKG) {
+                usageDao.observeAppDrainSince(since)
+            } else {
+                usageDao.observeAppDrainForPackage(packageName, since)
+            }
+            combine(
+                usageDao.observeDailyScreenUsageSince(since),
+                appFlow,
+                systemSummariesFlow,
+                sessionDao.observeDischargeSessionsSince(sinceMs),
+            ) { dbDailyEntries, dbAppEntries, sysSummaries, dischargeSessions ->
+                val dailyByDay = dbDailyEntries.associateBy { it.epochDay }
+                val appsByDay = dbAppEntries.groupBy { it.epochDay }
+                val globalOnRateMa = computeGlobalScreenOnRateMa(dischargeSessions)
+                val globalOffRateMa = computeGlobalScreenOffRateMa(dischargeSessions)
+
+                var resolvedLabel: String? = null
+                var resolvedBucketKind: UsageBucketKind? = null
+                var aggregateRow: AppUsageDrain? = null
+                var sevenDayScreenOnMs = 0L
+                var sevenDayScreenOffMs = 0L
+                val dailyDetails = ArrayList<DailyAppUsageDetail>(spanDays + 1)
+
+                for (day in (since..today)) {
+                    val sysSummary = sysSummaries[day]
+                    val dbDaily = dailyByDay[day]?.toDomain()
+                    val dayMerged = mergeDayApps(
+                        epochDay = day,
+                        dbEntries = appsByDay[day].orEmpty(),
+                        sysSummary = sysSummary,
+                    )
+                    val rawDayApp = dayMerged.firstOrNull { it.packageName == packageName }
+                        ?: if (packageName == SCREEN_OFF_STANDBY_PKG) {
+                            dayMerged.firstOrNull { it.bucketKind == UsageBucketKind.LEGACY_SYSTEM_BACKGROUND }
+                                ?.copy(packageName = SCREEN_OFF_STANDBY_PKG, bucketKind = UsageBucketKind.SCREEN_OFF_STANDBY, foregroundMs = 0L)
+                        } else {
+                            null
+                        }
+                    val enrichedDayApp = rawDayApp?.let { enrichAppDrain(it, globalOnRateMa) }
+                    if (rawDayApp != null) {
+                        if (resolvedLabel == null && rawDayApp.appLabel.isNotBlank()) {
+                            resolvedLabel = rawDayApp.appLabel
+                        }
+                        if (resolvedBucketKind == null) {
+                            resolvedBucketKind = rawDayApp.bucketKind
+                        }
+                        aggregateRow = if (aggregateRow == null) rawDayApp else mergeAppAggregate(aggregateRow, rawDayApp)
+                    }
+
+                    val hasSysScreenOn = sysSummary != null && sysSummary.screenOnMs > 0L
+                    val dayScreenOnMs = if (hasSysScreenOn) sysSummary.screenOnMs else (dbDaily?.screenOnMs ?: 0L)
+                    val dayScreenOffMs = dbDaily?.screenOffMs ?: 0L
+                    sevenDayScreenOnMs += dayScreenOnMs
+                    sevenDayScreenOffMs += dayScreenOffMs
+
+                    dailyDetails += DailyAppUsageDetail(
+                        epochDay = day,
+                        appUsage = enrichedDayApp,
+                        dayScreenOnMs = dayScreenOnMs,
+                        dayScreenOffMs = dayScreenOffMs,
+                        dayTotalDrainMah = dbDaily?.totalDrainMah ?: 0.0,
+                    )
+                }
+
+                val bucket = resolvedBucketKind ?: when (packageName) {
+                    SCREEN_OFF_STANDBY_PKG -> UsageBucketKind.SCREEN_OFF_STANDBY
+                    SYSTEM_LAUNCHER_PKG -> UsageBucketKind.SYSTEM_LAUNCHER
+                    SYSTEM_BACKGROUND_PKG -> UsageBucketKind.LEGACY_SYSTEM_BACKGROUND
+                    else -> UsageBucketKind.USER_APP
+                }
+                AppUsageHistory(
+                    packageName = packageName,
+                    appLabel = resolvedLabel ?: packageName,
+                    bucketKind = bucket,
+                    days = dailyDetails,
+                    sevenDaySummary = aggregateRow?.let { enrichAppDrain(it, globalOnRateMa) },
+                    sevenDayScreenOnMs = sevenDayScreenOnMs,
+                    sevenDayScreenOffMs = sevenDayScreenOffMs,
+                    deviceScreenOnAvgMa = globalOnRateMa,
+                    deviceScreenOffAvgMa = globalOffRateMa,
+                )
+            }
         }.flowOn(defaultDispatcher)
     }
 
@@ -461,7 +545,7 @@ class DefaultUsageRepository @Inject constructor(
         dbEntries: List<AppDrainDailyEntity>,
         sysSummary: SystemDailyUsageSummary?,
     ): List<AppUsageDrain> {
-        if (sysSummary == null || sysSummary.apps.isEmpty()) {
+        if (sysSummary == null || (sysSummary.apps.isEmpty() && sysSummary.screenOnMs <= 0L)) {
             return dbEntries.map { it.toDomain() }
         }
 
@@ -572,7 +656,7 @@ class DefaultUsageRepository @Inject constructor(
                 }
             }
             hasFallbackRate -> {
-                maxOf(row.measuredMah, (row.foregroundMs / 3_600_000.0) * globalScreenOnRateMa!!) to true
+                maxOf(row.measuredMah, (row.foregroundMs / 3_600_000.0) * globalScreenOnRateMa) to true
             }
             else -> row.measuredMah to false
         }
@@ -596,12 +680,31 @@ class DefaultUsageRepository @Inject constructor(
         return false
     }
 
+    private fun mergeAppAggregate(existing: AppUsageDrain, row: AppUsageDrain): AppUsageDrain =
+        existing.copy(
+            epochDay = maxOf(existing.epochDay, row.epochDay),
+            foregroundMs = existing.foregroundMs + row.foregroundMs,
+            measuredForegroundMs = existing.measuredForegroundMs + row.measuredForegroundMs,
+            measuredMah = existing.measuredMah + row.measuredMah,
+            launchCount = existing.launchCount + row.launchCount,
+            lastUsedMs = maxNullable(existing.lastUsedMs, row.lastUsedMs),
+            attributionVersion = maxOf(existing.attributionVersion, row.attributionVersion),
+        )
+
     private fun computeGlobalScreenOnRateMa(sessions: List<DischargeSessionEntity>): Double? {
         val totalMs = sessions.sumOf { it.screenOnDurationMs.coerceAtLeast(0L) }
         val totalMah = sessions.sumOf { it.screenOnUsedMah.coerceAtLeast(0.0) }
         if (totalMs < MIN_MEASURED_FOR_RATE_MS || totalMah <= 0.0) return null
         val rateMa = totalMah / (totalMs / 3_600_000.0)
         return rateMa.takeIf { it in 20.0..OUTLIER_MAX_SCREEN_ON_MA }
+    }
+
+    private fun computeGlobalScreenOffRateMa(sessions: List<DischargeSessionEntity>): Double? {
+        val totalMs = sessions.sumOf { it.screenOffDurationMs.coerceAtLeast(0L) }
+        val totalMah = sessions.sumOf { it.screenOffUsedMah.coerceAtLeast(0.0) }
+        if (totalMs < MIN_MEASURED_FOR_RATE_MS || totalMah <= 0.0) return null
+        val rateMa = totalMah / (totalMs / 3_600_000.0)
+        return rateMa.takeIf { it in 1.0..OUTLIER_MAX_SCREEN_ON_MA }
     }
 
     private fun maxNullable(a: Long?, b: Long?): Long? = when {

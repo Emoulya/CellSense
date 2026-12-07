@@ -393,9 +393,10 @@ fun LabDetailTopBar(
             .fillMaxWidth()
             .padding(top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -413,7 +414,11 @@ fun LabDetailTopBar(
                 text = title,
                 style = CellSenseTheme.typography.screenTitle,
                 color = colors.onSurface,
-                modifier = Modifier.semantics { heading() },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .semantics { heading() },
             )
         }
         if (trailingAction != null) {

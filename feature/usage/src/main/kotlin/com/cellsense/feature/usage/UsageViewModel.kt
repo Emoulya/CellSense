@@ -272,6 +272,11 @@ class UsageViewModel @Inject constructor(
             dailyBars = bars,
             barYAxisLabels = barYLabels,
             selectedDayIndex = clampedIdx,
+            selectedEpochDay = if (scope == UsagePeriodScope.SEVEN_DAYS) {
+                null
+            } else {
+                selectedEntry?.epochDay ?: (todayEpochDay - (6 - clampedIdx))
+            },
             periodScope = scope,
             selectedDayLabel = selectedDayLabel,
             sortMode = sortMode,
