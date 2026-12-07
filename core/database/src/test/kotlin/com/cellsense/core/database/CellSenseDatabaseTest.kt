@@ -90,6 +90,47 @@ class CellSenseDatabaseTest {
     }
 
     @Test
+    fun `replaceSamples handles more than 999 old ids atomically without SQL variable overflow`() = runTest {
+        val rawSamples = (1..1_500).map { i ->
+            TelemetrySampleEntity(
+                timestampMs = i * 1_000L,
+                levelPercent = 60,
+                voltageMv = 3_900,
+                currentUa = -500_000L,
+                powerMw = -1_950,
+                tempDeciC = 320,
+                statusName = "DISCHARGING",
+                isScreenOn = true,
+                resolutionTier = 0,
+            )
+        }
+        telemetryDao.insertSamples(rawSamples)
+        val fetched = telemetryDao.getRawSamplesOlderThan(olderThanMs = 2_000_000L, limit = 5_000)
+        assertEquals(1_500, fetched.size)
+
+        val compacted = listOf(
+            TelemetrySampleEntity(
+                timestampMs = 60_000L,
+                levelPercent = 60,
+                voltageMv = 3_900,
+                currentUa = -500_000L,
+                powerMw = -1_950,
+                tempDeciC = 320,
+                statusName = "DISCHARGING",
+                isScreenOn = true,
+                resolutionTier = 1,
+            ),
+        )
+        telemetryDao.replaceSamples(
+            newRows = compacted,
+            oldIds = fetched.map { it.id },
+        )
+
+        assertEquals(1, telemetryDao.countAll())
+        assertEquals(0, telemetryDao.getRawSamplesOlderThan(olderThanMs = 2_000_000L).size)
+    }
+
+    @Test
     fun `migration 1 to 2 preserves existing usage rows and applies default v2 columns`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "migration_test.db"

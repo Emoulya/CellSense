@@ -36,13 +36,30 @@ import kotlin.math.roundToLong
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
-class DefaultUsageRepository @Inject constructor(
+class DefaultUsageRepository internal constructor(
     private val usageDao: UsageDao,
     private val sessionDao: SessionDao,
     private val foregroundAppSource: ForegroundAppSource,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    private val epochDayProvider: () -> Long,
 ) : UsageRepository {
+
+    @Inject
+    constructor(
+        usageDao: UsageDao,
+        sessionDao: SessionDao,
+        foregroundAppSource: ForegroundAppSource,
+        @IoDispatcher ioDispatcher: CoroutineDispatcher,
+        @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
+    ) : this(
+        usageDao = usageDao,
+        sessionDao = sessionDao,
+        foregroundAppSource = foregroundAppSource,
+        ioDispatcher = ioDispatcher,
+        defaultDispatcher = defaultDispatcher,
+        epochDayProvider = { LocalDate.now().toEpochDay() },
+    )
 
     private data class PendingDailyDelta(
         var screenOnMs: Long = 0L,
@@ -59,7 +76,7 @@ class DefaultUsageRepository @Inject constructor(
         var isSystemOrBackground: Boolean,
     )
 
-    private val currentEpochDayFlow = MutableStateFlow(LocalDate.now().toEpochDay())
+    private val currentEpochDayFlow = MutableStateFlow(epochDayProvider())
     private val systemSummariesFlow = MutableStateFlow<Map<Long, SystemDailyUsageSummary>>(emptyMap())
 
     private val bufferMutex = Mutex()
@@ -241,7 +258,7 @@ class DefaultUsageRepository @Inject constructor(
 
     override suspend fun refreshSystemUsageSnapshot(days: Int) {
         flushUsageBuffer()
-        val today = LocalDate.now().toEpochDay()
+        val today = epochDayProvider()
         if (currentEpochDayFlow.value != today) {
             currentEpochDayFlow.value = today
         }
@@ -253,13 +270,13 @@ class DefaultUsageRepository @Inject constructor(
         val since = today - (days - 1).coerceAtLeast(0)
         val candidateDays = (since..today).toList()
 
-        // Query only today + any closed past day not yet finalized to attributionVersion = 2.
+        // Query today plus any closed past day not yet finalized (code = 2) or using older attribution.
         val daysToQuery = withContext(ioDispatcher) {
             candidateDays.filter { day ->
                 if (day == today) return@filter true
                 val existingDaily = usageDao.getDailyScreenUsage(day)
                 val existingApps = usageDao.getAppDrainForDay(day)
-                val finalized = existingDaily?.screenOnSource == ScreenOnSource.SYSTEM_EVENTS.code &&
+                val finalized = existingDaily?.screenOnSource == ScreenOnSource.FINALIZED_SYSTEM_EVENTS_CODE &&
                     existingApps.all { it.attributionVersion >= CURRENT_ATTRIBUTION_VERSION }
                 !finalized
             }
@@ -274,7 +291,7 @@ class DefaultUsageRepository @Inject constructor(
             val mergedMem = HashMap(systemSummariesFlow.value)
             mergedMem.putAll(fetched)
             systemSummariesFlow.value = mergedMem
-            persistReconciledDays(fetched)
+            persistReconciledDays(fetched, todayEpochDay = today)
         }
     }
 
@@ -347,7 +364,7 @@ class DefaultUsageRepository @Inject constructor(
             }
         }
 
-        val today = LocalDate.now().toEpochDay()
+        val today = epochDayProvider()
         if (currentEpochDayFlow.value != today) {
             currentEpochDayFlow.value = today
         }
@@ -374,7 +391,7 @@ class DefaultUsageRepository @Inject constructor(
             val dailyEntities = dailySnapshot.map { (epochDay, delta) ->
                 val existing = usageDao.getDailyScreenUsage(epochDay)
                     ?: DailyScreenUsageEntity(epochDay, 0L, 0L, 0.0)
-                val updatedScreenOn = if (existing.screenOnSource == ScreenOnSource.SYSTEM_EVENTS.code) {
+                val updatedScreenOn = if (existing.screenOnSource != ScreenOnSource.SERVICE_TICKS.code) {
                     existing.screenOnMs
                 } else {
                     existing.screenOnMs + delta.screenOnMs
@@ -442,7 +459,10 @@ class DefaultUsageRepository @Inject constructor(
         flushUsageBuffer()
     }
 
-    private suspend fun persistReconciledDays(summaries: Map<Long, SystemDailyUsageSummary>) {
+    private suspend fun persistReconciledDays(
+        summaries: Map<Long, SystemDailyUsageSummary>,
+        todayEpochDay: Long,
+    ) {
         withContext(ioDispatcher) {
             for ((day, summary) in summaries) {
                 if (summary.screenOnMs <= 0L && summary.apps.isEmpty()) continue
@@ -450,12 +470,17 @@ class DefaultUsageRepository @Inject constructor(
                 val existingApps = usageDao.getAppDrainForDay(day)
                 val byPkg = existingApps.associateBy { it.packageName }
 
+                val screenSourceCode = if (day < todayEpochDay) {
+                    ScreenOnSource.FINALIZED_SYSTEM_EVENTS_CODE
+                } else {
+                    ScreenOnSource.SYSTEM_EVENTS.code
+                }
                 val dailyEntity = DailyScreenUsageEntity(
                     epochDay = day,
                     screenOnMs = summary.screenOnMs,
                     screenOffMs = existingDaily?.screenOffMs ?: 0L,
                     totalDrainMah = existingDaily?.totalDrainMah ?: 0.0,
-                    screenOnSource = ScreenOnSource.SYSTEM_EVENTS.code,
+                    screenOnSource = screenSourceCode,
                     monitoredMs = existingDaily?.monitoredMs ?: 0L,
                 )
 

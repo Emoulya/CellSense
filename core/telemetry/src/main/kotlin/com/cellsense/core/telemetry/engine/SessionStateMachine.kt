@@ -72,6 +72,30 @@ class SessionStateMachine(
         val prev = previousSnapshot
         previousSnapshot = snapshot
 
+        var staleClosedCharging: ChargingSession? = null
+        var staleClosedDischarge: DischargeSession? = null
+        if (prev == null) {
+            activeCharging?.let { ongoing ->
+                val gap = snapshot.timestampMs - ongoing.endTimeMs
+                if (gap > MAX_BRIDGED_GAP_MS || gap < 0L) {
+                    staleClosedCharging = ongoing.copy(isOngoing = false)
+                    activeCharging = null
+                    chargingPowerSamples = 0
+                    chargingPowerSumWatts = 0.0
+                    fullHealthRecordedForSession = false
+                }
+            }
+            activeDischarge?.let { ongoing ->
+                val gap = snapshot.timestampMs - ongoing.endTimeMs
+                if (gap > MAX_BRIDGED_GAP_MS || gap < 0L) {
+                    staleClosedDischarge = ongoing.copy(isOngoing = false)
+                    activeDischarge = null
+                    dischargeTempSamples = 0
+                    dischargeTempSumC = 0.0
+                }
+            }
+        }
+
         val rawDtMs = if (prev != null) snapshot.timestampMs - prev.timestampMs else 0L
         val isNormalStep = rawDtMs in 1L..MAX_INTEGRATION_GAP_MS
         val bridgedGapMah = if (!isNormalStep) {
@@ -109,7 +133,8 @@ class SessionStateMachine(
 
             if (suppressChargingUntilDisconnect) {
                 return TransitionResult(
-                    closedDischargeSession = closedDischarge,
+                    closedChargingSession = staleClosedCharging,
+                    closedDischargeSession = closedDischarge ?: staleClosedDischarge,
                     intervalDrainMah = 0.0,
                     intervalDeltaMs = dtMs,
                     intervalStartMs = intervalStartMs,
@@ -185,7 +210,8 @@ class SessionStateMachine(
 
             return TransitionResult(
                 updatedChargingSession = updatedCharging,
-                closedDischargeSession = closedDischarge,
+                closedChargingSession = staleClosedCharging,
+                closedDischargeSession = closedDischarge ?: staleClosedDischarge,
                 healthMeasurement = fullMeasurement,
                 intervalDrainMah = 0.0,
                 intervalDeltaMs = dtMs,
@@ -273,8 +299,9 @@ class SessionStateMachine(
             activeDischarge = updatedDischarge
 
             return TransitionResult(
-                closedChargingSession = closedCharging,
+                closedChargingSession = closedCharging ?: staleClosedCharging,
                 updatedDischargeSession = updatedDischarge,
+                closedDischargeSession = staleClosedDischarge,
                 healthMeasurement = healthFromClosed,
                 intervalDrainMah = effectiveDrainMah,
                 intervalDeltaMs = dtMs,
@@ -310,7 +337,7 @@ class SessionStateMachine(
         if (dqUah <= 0L) return null
         val gapMah = dqUah / 1_000.0
         val maxPlausibleDropPct = (prev.levelPercent - current.levelPercent + 3).coerceIn(3, 100)
-        val maxPlausibleMah = (maxPlausibleDropPct / 100.0) * calibration.effectiveDesignCapacityMah
+        val maxPlausibleMah = (maxPlausibleDropPct / 100.0) * calibration.estimationCapacityMah
         return gapMah.takeIf { it <= maxPlausibleMah }
     }
 
@@ -332,8 +359,12 @@ class SessionStateMachine(
             integratedMahFallback = session.integratedMah,
         ) ?: return null
 
-        val designCap = calibration.effectiveDesignCapacityMah
-        val healthPct = ((measuredCap.toDouble() / designCap) * 100.0).toInt().coerceIn(1, 110)
+        val designCap = calibration.resolvedDesignCapacityMah ?: 0
+        val healthPct = if (designCap > 0) {
+            ((measuredCap.toDouble() / designCap) * 100.0).toInt().coerceIn(1, 110)
+        } else {
+            0
+        }
 
         return HealthMeasurement(
             sessionId = session.id,

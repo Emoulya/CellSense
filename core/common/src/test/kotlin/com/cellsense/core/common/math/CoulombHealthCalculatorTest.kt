@@ -51,14 +51,39 @@ class CoulombHealthCalculatorTest {
             HealthMeasurement(1, 1, 1_000L, 4_500, 5_000, 90, 85, 55, 180),
             HealthMeasurement(2, 2, 2_000L, 4_560, 5_000, 91, 100, 75, 181),
         )
-        val (estCap, pct) = CoulombHealthCalculator.aggregateHealth(
+        val res = CoulombHealthCalculator.aggregateHealth(
             measurements = measurements,
             designCapacityMah = 5_000,
             instantChargeCounterUah = 3_000_000L,
             currentLevelPct = 65,
         )
-        assertEquals(91, pct)
-        assertEquals(4_542, estCap)
-        assertEquals(BatteryHealthTier.GOOD, CoulombHealthCalculator.classifyHealthTier(pct, measurements.size))
+        assertEquals(91, res.healthPercent)
+        assertEquals(4_542, res.estimatedCapacityMah)
+        assertEquals(BatteryHealthTier.GOOD, CoulombHealthCalculator.classifyHealthTier(res.healthPercent, measurements.size))
+    }
+
+    @Test
+    fun `aggregateHealth rejects single-point baseline below 30 percent SoC and returns null pct when design unknown`() {
+        val lowSoc = CoulombHealthCalculator.aggregateHealth(
+            measurements = emptyList(),
+            designCapacityMah = 5_000,
+            instantChargeCounterUah = 450_000L,
+            currentLevelPct = 10,
+        )
+        assertNull(lowSoc.estimatedCapacityMah)
+        assertNull(lowSoc.healthPercent)
+
+        val validSocUnknownDesign = CoulombHealthCalculator.aggregateHealth(
+            measurements = emptyList(),
+            designCapacityMah = null,
+            instantChargeCounterUah = 2_250_000L,
+            currentLevelPct = 50,
+        )
+        assertEquals(4_500, validSocUnknownDesign.estimatedCapacityMah)
+        assertNull(validSocUnknownDesign.healthPercent)
+        assertEquals(
+            BatteryHealthTier.CALIBRATING,
+            CoulombHealthCalculator.classifyHealthTier(validSocUnknownDesign.healthPercent, validSessionCount = 0),
+        )
     }
 }

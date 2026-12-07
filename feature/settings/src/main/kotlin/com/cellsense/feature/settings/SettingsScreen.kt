@@ -331,10 +331,12 @@ fun SettingsScreen(
 
         // Section 3: Hardware Calibration
         SettingsSectionGroup(title = stringResource(UiR.string.settings_calibration_section)) {
-            val capacityValueText = if (prefs.calibration.designCapacityOverrideMah != null) {
-                TelemetryFormatters.formatCapacityMah(prefs.calibration.effectiveDesignCapacityMah)
-            } else {
-                stringResource(UiR.string.settings_design_capacity_auto, prefs.calibration.detectedDesignCapacityMah)
+            val overrideMah = prefs.calibration.designCapacityOverrideMah
+            val detectedMah = prefs.calibration.detectedDesignCapacityMah
+            val capacityValueText = when {
+                overrideMah != null -> TelemetryFormatters.formatCapacityMah(overrideMah)
+                detectedMah != null -> stringResource(UiR.string.settings_design_capacity_auto, detectedMah)
+                else -> stringResource(UiR.string.settings_design_capacity_unknown)
             }
             LabKeyValueRow(
                 label = stringResource(UiR.string.settings_design_capacity),
@@ -447,7 +449,7 @@ fun SettingsScreen(
 
     if (showCapacityDialog) {
         DesignCapacityDialog(
-            currentMah = prefs.calibration.effectiveDesignCapacityMah,
+            currentMah = prefs.calibration.resolvedDesignCapacityMah,
             hasOverride = prefs.calibration.designCapacityOverrideMah != null,
             onDismiss = { showCapacityDialog = false },
             onSave = { mah ->
@@ -560,14 +562,14 @@ private fun SettingsStackedControlRow(
 
 @Composable
 private fun DesignCapacityDialog(
-    currentMah: Int,
+    currentMah: Int?,
     hasOverride: Boolean,
     onDismiss: () -> Unit,
     onSave: (Int) -> Unit,
     onResetAuto: () -> Unit,
 ) {
     val colors = CellSenseTheme.colors
-    var input by remember(currentMah) { mutableStateOf(currentMah.toString()) }
+    var input by remember(currentMah) { mutableStateOf(currentMah?.toString().orEmpty()) }
     val parsed = input.toIntOrNull()?.takeIf { it in 500..20_000 }
 
     AlertDialog(
@@ -596,6 +598,7 @@ private fun DesignCapacityDialog(
                         }
                     },
                     singleLine = true,
+                    placeholder = { Text(stringResource(UiR.string.settings_design_capacity_hint)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     suffix = { Text("mAh") },
                 )

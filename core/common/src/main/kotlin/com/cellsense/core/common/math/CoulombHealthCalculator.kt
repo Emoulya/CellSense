@@ -13,6 +13,12 @@ import kotlin.math.roundToInt
 object CoulombHealthCalculator {
 
     const val MIN_VALID_DELTA_SOC = 20
+    const val MIN_BASELINE_SOC = 30
+
+    data class HealthAggregationResult(
+        val estimatedCapacityMah: Int?,
+        val healthPercent: Int?,
+    )
 
     fun computeSessionCapacityMah(
         startLevelPct: Int,
@@ -42,11 +48,13 @@ object CoulombHealthCalculator {
 
     fun aggregateHealth(
         measurements: List<HealthMeasurement>,
-        designCapacityMah: Int,
+        designCapacityMah: Int?,
         instantChargeCounterUah: Long,
         currentLevelPct: Int,
-    ): Pair<Int, Int> {
+    ): HealthAggregationResult {
         val valid = measurements.filter { it.deltaSocPct >= MIN_VALID_DELTA_SOC }
+        val resolvedDesign = designCapacityMah?.takeIf { it in 500..20_000 }
+
         if (valid.isNotEmpty()) {
             var weightedSum = 0.0
             var totalWeight = 0.0
@@ -59,30 +67,40 @@ object CoulombHealthCalculator {
                 totalWeight += weight
             }
             val estCap = (weightedSum / totalWeight).roundToInt().coerceIn(500, 20_000)
-            val pct = ((estCap.toDouble() / designCapacityMah.coerceAtLeast(1)) * 100.0)
-                .roundToInt()
-                .coerceIn(1, 110)
-            return estCap to pct
+            val pct = resolvedDesign?.let { design ->
+                ((estCap.toDouble() / design) * 100.0).roundToInt().coerceIn(1, 110)
+            }
+            return HealthAggregationResult(
+                estimatedCapacityMah = estCap,
+                healthPercent = pct,
+            )
         }
 
-        // Baseline single-point estimate before user completes a 20%+ charge session
-        if (instantChargeCounterUah > 0L && currentLevelPct in 5..100) {
+        // Baseline single-point estimate only from >= 30% SoC to limit integer rounding error.
+        if (instantChargeCounterUah > 0L && currentLevelPct in MIN_BASELINE_SOC..100) {
             val baselineEst = ((instantChargeCounterUah / 1_000.0) / (currentLevelPct / 100.0))
                 .roundToInt()
                 .coerceIn(500, 20_000)
-            val pct = ((baselineEst.toDouble() / designCapacityMah.coerceAtLeast(1)) * 100.0)
-                .roundToInt()
-                .coerceIn(1, 110)
-            return baselineEst to pct
+            val pct = resolvedDesign?.let { design ->
+                ((baselineEst.toDouble() / design) * 100.0).roundToInt().coerceIn(1, 110)
+            }
+            return HealthAggregationResult(
+                estimatedCapacityMah = baselineEst,
+                healthPercent = pct,
+            )
         }
 
-        return designCapacityMah to 100
+        return HealthAggregationResult(
+            estimatedCapacityMah = null,
+            healthPercent = null,
+        )
     }
 
     fun classifyHealthTier(
-        healthPercent: Int,
+        healthPercent: Int?,
         validSessionCount: Int,
     ): BatteryHealthTier = when {
+        healthPercent == null -> BatteryHealthTier.CALIBRATING
         validSessionCount == 0 && healthPercent >= 99 -> BatteryHealthTier.CALIBRATING
         healthPercent >= 80 -> BatteryHealthTier.GOOD
         healthPercent >= 65 -> BatteryHealthTier.FAIR

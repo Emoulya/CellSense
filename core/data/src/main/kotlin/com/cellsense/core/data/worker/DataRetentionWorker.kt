@@ -89,8 +89,10 @@ class DataRetentionWorker @AssistedInject constructor(
                     )
                 }
 
-            telemetryDao.insertSamples(compacted)
-            telemetryDao.deleteByIds(batch.map { it.id })
+            telemetryDao.replaceSamples(
+                newRows = compacted,
+                oldIds = batch.map { it.id },
+            )
         }
     }
 

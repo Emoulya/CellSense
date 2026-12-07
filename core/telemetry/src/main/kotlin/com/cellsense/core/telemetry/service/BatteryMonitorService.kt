@@ -76,7 +76,7 @@ class BatteryMonitorService : LifecycleService() {
     private fun startTelemetryCollection() {
         lifecycleScope.launch(ioDispatcher) {
             val prefs = preferencesDataSource.userPreferences.first()
-            if (prefs.calibration.detectedDesignCapacityMah == 5000) {
+            if (prefs.calibration.detectedDesignCapacityMah == null) {
                 hardwareSource.detectDesignCapacityMah()?.let { detected ->
                     preferencesDataSource.setDetectedDesignCapacity(detected)
                 }

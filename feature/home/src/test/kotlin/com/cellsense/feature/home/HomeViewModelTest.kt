@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -110,6 +111,81 @@ class HomeViewModelTest {
         assertEquals(4_180, state.voltageMv)
         assertEquals(2_350, state.currentMa)
         assertEquals(91, state.healthPercent)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `uiState flags needsDesignCapacitySetup when design capacity is unknown`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val liveFlow = MutableStateFlow(
+                BatterySnapshot(
+                    timestampMs = 100_000L,
+                    levelPercent = 65,
+                    voltageMv = 3_950,
+                    rawCurrentUa = -500_000L,
+                    normalizedCurrentUa = -500_000L,
+                    powerMw = -1_975,
+                    tempDeciC = 320,
+                    chargeCounterUah = 2_800_000L,
+                    energyCounterNwh = 0L,
+                    status = ChargeStatus.DISCHARGING,
+                    pluggedType = PluggedType.NONE,
+                    healthCondition = ThermalCondition.GOOD,
+                    technology = "Li-poly",
+                    hardwareCycleCount = null,
+                    systemChargeTimeRemainingMs = null,
+                    isScreenOn = true,
+                ),
+            )
+            val telemetryRepo = mockk<BatteryTelemetryRepository> {
+                every { liveSnapshot } returns liveFlow
+                every { currentSnapshot } returns null
+                every { getRecentRingSamples(any()) } returns emptyList()
+                every { observeSamples(TimeRange.SIX_HOURS) } returns flowOf(emptyList())
+            }
+            val sessionRepo = mockk<SessionRepository> {
+                every { observeLatestChargingSession() } returns flowOf(null)
+                every { observeLatestDischargeSession() } returns flowOf(null)
+                every { observeRecentCompletedDischarges() } returns flowOf(emptyList())
+                every { observeHealthSummary() } returns flowOf(
+                    HealthSummary(
+                        estimatedCapacityMah = 4_300,
+                        designCapacityMah = null,
+                        healthPercent = null,
+                        tier = BatteryHealthTier.CALIBRATING,
+                        chargeCycles = 0,
+                        measuredAtPct = 65,
+                        lastMeasuredTimeMs = null,
+                        validSessionCount = 0,
+                        reportedCondition = ThermalCondition.GOOD,
+                        historyTrend = emptyList(),
+                    ),
+                )
+            }
+            val settingsRepo = mockk<SettingsRepository> {
+                every { userPreferences } returns flowOf(UserPreferences())
+            }
+
+            val viewModel = HomeViewModel(
+                observeLiveBattery = ObserveLiveBatteryUseCase(telemetryRepo),
+                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                observeHealthSummary = ObserveHealthSummaryUseCase(sessionRepo),
+                observeLatestSessions = ObserveLatestSessionsUseCase(sessionRepo),
+                observeMetricWindow = ObserveMetricWindowUseCase(telemetryRepo),
+                defaultDispatcher = testDispatcher,
+            )
+
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            testScheduler.advanceUntilIdle()
+            val state = viewModel.uiState.value
+            assertNull(state.healthPercent)
+            assertNull(state.designCapMah)
+            assertEquals(BatteryHealthTier.CALIBRATING, state.healthTier)
+            assertTrue(state.needsDesignCapacitySetup)
         } finally {
             Dispatchers.resetMain()
         }

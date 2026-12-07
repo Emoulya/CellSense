@@ -55,8 +55,8 @@ class PreferencesDataSource @Inject constructor(
             CurrentPolarityMode.entries.firstOrNull { it.name == name }
         } ?: CurrentPolarityMode.AUTO
 
-        val overrideMah = prefs[Keys.DESIGN_CAP_OVERRIDE]?.takeIf { it > 0 }
-        val detectedMah = prefs[Keys.DETECTED_DESIGN_CAP]?.takeIf { it > 0 } ?: 5000
+        val overrideMah = prefs[Keys.DESIGN_CAP_OVERRIDE]?.takeIf { it in 500..20_000 }
+        val detectedMah = prefs[Keys.DETECTED_DESIGN_CAP]?.takeIf { it in 500..20_000 }
         val multiplier = (prefs[Keys.DUAL_CELL_MULTIPLIER] ?: 1).coerceIn(1, 2)
 
         UserPreferences(
