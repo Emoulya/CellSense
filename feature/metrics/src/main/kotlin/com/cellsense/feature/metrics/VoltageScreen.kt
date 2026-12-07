@@ -10,8 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,7 +95,7 @@ fun VoltageScreen(
             secondaryText = TelemetryFormatters.formatVoltageVWithUnit(displayMv),
             isScrubbing = activeScrub != null,
             onResetScrub = { scrubIndex = null },
-            leadingIcon = Icons.Filled.Bolt,
+            leadingIcon = CellSenseIcons.Filled.Bolt,
             leadingIconTint = lineColor,
         )
 

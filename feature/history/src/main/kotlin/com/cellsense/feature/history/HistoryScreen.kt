@@ -23,10 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Schedule
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -187,7 +184,7 @@ fun HistoryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Schedule,
+                                imageVector = CellSenseIcons.Outlined.Schedule,
                                 contentDescription = null,
                                 tint = colors.onSurfaceMuted,
                                 modifier = Modifier.size(13.dp),
@@ -484,7 +481,7 @@ private fun ChargingSessionCard(
                         maxLines = 1,
                     )
                     Icon(
-                        imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        imageVector = if (expanded) CellSenseIcons.Outlined.ExpandLess else CellSenseIcons.Outlined.ExpandMore,
                         contentDescription = null,
                         tint = colors.onSurfaceMuted,
                         modifier = Modifier.size(18.dp),

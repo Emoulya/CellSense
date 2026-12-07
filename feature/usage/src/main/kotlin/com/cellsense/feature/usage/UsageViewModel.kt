@@ -5,8 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.common.di.IoDispatcher
 import com.cellsense.core.designsystem.components.DailyBarEntry
+import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.usecase.ObserveUsageDashboardUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.domain.usecase.UsageDashboardFeed
 import com.cellsense.core.model.DailyScreenUsage
 import com.cellsense.core.model.ScreenOnSource
@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
 @HiltViewModel
 class UsageViewModel @Inject constructor(
     private val observeUsageDashboard: ObserveUsageDashboardUseCase,
-    observeUserPreferences: ObserveUserPreferencesUseCase,
+    settingsRepository: SettingsRepository,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
     @IoDispatcher val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
@@ -79,7 +79,7 @@ class UsageViewModel @Inject constructor(
         sortMode,
         selectedDayIndex,
         combine(periodScope, currentTodayEpochDay, ::Pair),
-        combine(observeUserPreferences(), hasUsagePermission, showAllApps, ::Triple),
+        combine(settingsRepository.userPreferences, hasUsagePermission, showAllApps, ::Triple),
     ) { feed, mode, selectedIdx, (scope, todayEpochDay), (prefs, permissionGranted, expandAll) ->
         buildUiState(
             feed = feed,

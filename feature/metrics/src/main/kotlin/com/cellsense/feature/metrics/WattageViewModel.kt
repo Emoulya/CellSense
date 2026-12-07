@@ -2,11 +2,9 @@ package com.cellsense.feature.metrics
 
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.designsystem.components.ChartPoint
-import com.cellsense.core.domain.usecase.ObserveLiveBatteryUseCase
-import com.cellsense.core.domain.usecase.ObserveMetricWindowUseCase
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TimeRange
@@ -14,14 +12,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -40,37 +32,22 @@ data class WattageUiState(
     val maxWatts: Float = 0f,
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class WattageViewModel @Inject constructor(
-    observeLiveBattery: ObserveLiveBatteryUseCase,
-    private val observeMetricWindow: ObserveMetricWindowUseCase,
-    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    telemetryRepository: BatteryTelemetryRepository,
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val selectedRange = MutableStateFlow(TimeRange.TEN_MIN)
 
-    private val initialState: WattageUiState = observeLiveBattery.currentOrNull()?.let { snap ->
-        buildState(
-            snapshot = snap,
-            samples = observeMetricWindow.recentRingSamples(TimeRange.TEN_MIN),
-            range = TimeRange.TEN_MIN,
-        )
-    } ?: WattageUiState()
-
-    val uiState: StateFlow<WattageUiState> = combine(
-        observeLiveBattery(),
-        selectedRange.flatMapLatest { range -> observeMetricWindow(range) },
-        selectedRange,
-    ) { snapshot, samples, range ->
-        buildState(snapshot = snapshot, samples = samples, range = range)
-    }
-        .flowOn(defaultDispatcher)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
-            initialValue = initialState,
-        )
+    val uiState: StateFlow<WattageUiState> = MetricChartBuilder.createWindowStateFlow(
+        viewModel = this,
+        telemetryRepository = telemetryRepository,
+        defaultDispatcher = defaultDispatcher,
+        selectedRange = selectedRange,
+        emptyFallback = WattageUiState(),
+        transform = ::buildState,
+    )
 
     private fun buildState(
         snapshot: BatterySnapshot,

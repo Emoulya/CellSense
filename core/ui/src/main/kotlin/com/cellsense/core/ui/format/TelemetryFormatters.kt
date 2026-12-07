@@ -9,8 +9,12 @@ import kotlin.math.roundToLong
 
 object TelemetryFormatters {
 
+    private val integerFormatterLocal: ThreadLocal<NumberFormat> = ThreadLocal.withInitial {
+        NumberFormat.getIntegerInstance(Locale.US)
+    }
+
     private val integerFormatter: NumberFormat
-        get() = NumberFormat.getIntegerInstance(Locale.US)
+        get() = integerFormatterLocal.get()!!
 
     fun celsiusToFahrenheit(celsius: Float): Float = (celsius * 9f / 5f) + 32f
 

@@ -18,12 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.WarningAmber
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -258,7 +253,7 @@ fun AppUsageDetailScreen(
         if (state.isOutlier) {
             LabBannerCard(
                 text = stringResource(UiR.string.app_detail_outlier_notice),
-                icon = Icons.Outlined.WarningAmber,
+                icon = CellSenseIcons.Outlined.WarningAmber,
                 accentColor = colors.negative,
                 isMultiline = true,
             )
@@ -397,10 +392,10 @@ private fun AppDetailIdentityHeader(
             } else {
                 Icon(
                     imageVector = when (bucketKind) {
-                        UsageBucketKind.SCREEN_OFF_STANDBY -> Icons.Outlined.DarkMode
+                        UsageBucketKind.SCREEN_OFF_STANDBY -> CellSenseIcons.Outlined.DarkMode
                         UsageBucketKind.SYSTEM_LAUNCHER,
-                        UsageBucketKind.LEGACY_SYSTEM_BACKGROUND -> Icons.Outlined.Memory
-                        UsageBucketKind.USER_APP -> Icons.Outlined.Apps
+                        UsageBucketKind.LEGACY_SYSTEM_BACKGROUND -> CellSenseIcons.Outlined.Memory
+                        UsageBucketKind.USER_APP -> CellSenseIcons.Outlined.Apps
                     },
                     contentDescription = null,
                     tint = when (bucketKind) {
@@ -531,7 +526,7 @@ private fun AppDetailTrendChartCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.CalendarToday,
+                    imageVector = CellSenseIcons.Outlined.CalendarToday,
                     contentDescription = null,
                     tint = colors.onSurfaceMuted,
                     modifier = Modifier.size(13.dp),

@@ -5,9 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.designsystem.components.ChargingBand
 import com.cellsense.core.designsystem.components.ChartPoint
+import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.usecase.HistoryFeed
 import com.cellsense.core.domain.usecase.ObserveHistoryFeedUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.HistoryMetric
 import com.cellsense.core.model.HistoryRange
 import com.cellsense.core.model.TelemetrySample
@@ -37,7 +37,7 @@ import kotlin.math.floor
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
     observeHistoryFeed: ObserveHistoryFeedUseCase,
-    observeUserPreferences: ObserveUserPreferencesUseCase,
+    settingsRepository: SettingsRepository,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -50,7 +50,7 @@ class HistoryViewModel @Inject constructor(
         selectedRange.flatMapLatest { range -> observeHistoryFeed(range) },
         selectedRange,
         selectedMetric,
-        observeUserPreferences(),
+        settingsRepository.userPreferences,
     ) { feed, range, metric, prefs ->
         buildBaseUiState(
             feed = feed,

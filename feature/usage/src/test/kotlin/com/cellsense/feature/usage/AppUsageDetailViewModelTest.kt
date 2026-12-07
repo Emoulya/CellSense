@@ -2,8 +2,6 @@ package com.cellsense.feature.usage
 
 import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.repository.UsageRepository
-import com.cellsense.core.domain.usecase.ObserveAppUsageDetailUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.AppUsageDrain
 import com.cellsense.core.model.AppUsageHistory
 import com.cellsense.core.model.DailyAppUsageDetail
@@ -124,8 +122,8 @@ class AppUsageDetailViewModelTest {
                 initialEpochDay = today,
                 appLabelHint = "YouTube",
                 bucketKindName = UsageBucketKind.USER_APP.name,
-                observeAppUsageDetail = ObserveAppUsageDetailUseCase(usageRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                usageRepository = usageRepo,
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
                 ioDispatcher = testDispatcher,
             )
@@ -253,8 +251,8 @@ class AppUsageDetailViewModelTest {
                 initialEpochDay = today,
                 appLabelHint = "Screen-off & Standby",
                 bucketKindName = UsageBucketKind.SCREEN_OFF_STANDBY.name,
-                observeAppUsageDetail = ObserveAppUsageDetailUseCase(usageRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                usageRepository = usageRepo,
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
                 ioDispatcher = testDispatcher,
             )
@@ -277,8 +275,8 @@ class AppUsageDetailViewModelTest {
                 initialEpochDay = today,
                 appLabelHint = "BRImo",
                 bucketKindName = UsageBucketKind.USER_APP.name,
-                observeAppUsageDetail = ObserveAppUsageDetailUseCase(usageRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                usageRepository = usageRepo,
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
                 ioDispatcher = testDispatcher,
             )

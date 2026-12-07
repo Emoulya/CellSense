@@ -15,8 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Battery5Bar
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -101,7 +100,7 @@ fun DischargeScreen(
         if (!state.hasSession) {
             LabBannerCard(
                 text = stringResource(UiR.string.discharge_no_session),
-                icon = Icons.Outlined.Battery5Bar,
+                icon = CellSenseIcons.Outlined.Battery5Bar,
                 accentColor = colors.discharge,
                 isMultiline = true,
             )

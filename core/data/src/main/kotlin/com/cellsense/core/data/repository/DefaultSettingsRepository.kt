@@ -46,10 +46,6 @@ class DefaultSettingsRepository @Inject constructor(
         preferencesDataSource.setDesignCapacityOverride(mah)
     }
 
-    override suspend fun setDetectedDesignCapacity(mah: Int) = withContext(ioDispatcher) {
-        preferencesDataSource.setDetectedDesignCapacity(mah)
-    }
-
     override suspend fun setDualCellMultiplier(multiplier: Int) = withContext(ioDispatcher) {
         preferencesDataSource.setDualCellMultiplier(multiplier)
     }

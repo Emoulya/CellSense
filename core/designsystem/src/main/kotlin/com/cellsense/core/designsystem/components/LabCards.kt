@@ -21,10 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -405,7 +402,7 @@ fun LabDetailTopBar(
                 modifier = Modifier.size(CellSenseTheme.spacing.touchTarget),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    imageVector = CellSenseIcons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = backContentDescription,
                     tint = colors.onSurface,
                 )
@@ -468,7 +465,7 @@ fun LabExpandableNoteCard(
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                imageVector = if (expanded) CellSenseIcons.Outlined.ExpandLess else CellSenseIcons.Outlined.ExpandMore,
                 contentDescription = null,
                 tint = colors.onSurfaceMuted,
                 modifier = Modifier.size(20.dp),

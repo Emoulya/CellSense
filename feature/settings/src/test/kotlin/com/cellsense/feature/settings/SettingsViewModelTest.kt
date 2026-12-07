@@ -1,11 +1,8 @@
 package com.cellsense.feature.settings
 
-import app.cash.turbine.test
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
-import com.cellsense.core.domain.usecase.ClearChargeHistoryUseCase
-import com.cellsense.core.domain.usecase.ObserveChargeHistoryCountUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
+import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.model.AppLanguage
 import com.cellsense.core.model.CurrentPolarityMode
 import com.cellsense.core.model.CurrentScaleMode
@@ -27,6 +24,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -77,11 +76,15 @@ class SettingsViewModelTest {
                 }
             }
 
+            var usageGranted = false
+            val usageRepo = mockk<UsageRepository> {
+                every { hasUsageAccessPermission() } answers { usageGranted }
+            }
+
             val viewModel = SettingsViewModel(
-                observeUserPreferences = ObserveUserPreferencesUseCase(repo),
-                observeChargeHistoryCount = ObserveChargeHistoryCountUseCase(sessionRepo),
-                clearChargeHistoryUseCase = ClearChargeHistoryUseCase(sessionRepo),
                 settingsRepository = repo,
+                sessionRepository = sessionRepo,
+                usageRepository = usageRepo,
                 defaultDispatcher = testDispatcher,
             )
 
@@ -89,7 +92,10 @@ class SettingsViewModelTest {
             testScheduler.advanceUntilIdle()
             assertEquals(AppLanguage.ENGLISH, viewModel.uiState.value.preferences.language)
             assertEquals(4, viewModel.uiState.value.chargeSessionCount)
+            assertFalse(viewModel.uiState.value.hasUsagePermission)
 
+            usageGranted = true
+            viewModel.refreshUsagePermission()
             viewModel.selectLanguage(AppLanguage.INDONESIAN)
             viewModel.selectTemperatureUnit(TemperatureUnit.FAHRENHEIT)
             viewModel.selectTheme(ThemePreference.DARK)
@@ -98,10 +104,10 @@ class SettingsViewModelTest {
             viewModel.selectDualCellMultiplier(2)
             viewModel.selectCurrentScaleMode(CurrentScaleMode.MILLIAMPS)
             viewModel.selectCurrentPolarityMode(CurrentPolarityMode.INVERTED)
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
             testScheduler.advanceUntilIdle()
 
             val updated = viewModel.uiState.value.preferences
+            assertTrue(viewModel.uiState.value.hasUsagePermission)
             assertEquals(AppLanguage.INDONESIAN, updated.language)
             assertEquals(TemperatureUnit.FAHRENHEIT, updated.temperatureUnit)
             assertEquals(ThemePreference.DARK, updated.theme)
@@ -111,14 +117,13 @@ class SettingsViewModelTest {
             assertEquals(CurrentScaleMode.MILLIAMPS, updated.calibration.currentScaleMode)
             assertEquals(CurrentPolarityMode.INVERTED, updated.calibration.currentPolarityMode)
 
-            viewModel.uiEvent.test {
-                viewModel.clearChargeHistory()
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            viewModel.clearChargeHistory()
             testScheduler.advanceUntilIdle()
-                assertEquals(SettingsEvent.ChargeHistoryCleared, awaitItem())
-                cancelAndIgnoreRemainingEvents()
-            }
             assertEquals(0, viewModel.uiState.value.chargeSessionCount)
+            assertTrue(viewModel.uiState.value.pendingClearedMessage)
+            viewModel.consumeClearedMessage()
+            testScheduler.advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.pendingClearedMessage)
 
             coVerify { repo.setLanguage(AppLanguage.INDONESIAN) }
             coVerify { repo.setDesignCapacityOverride(4_500) }

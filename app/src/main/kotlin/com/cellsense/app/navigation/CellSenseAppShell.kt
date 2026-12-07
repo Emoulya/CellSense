@@ -27,17 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.automirrored.outlined.ShowChart
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Battery5Bar
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Battery5Bar
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.Settings
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -395,14 +385,14 @@ internal fun CellSenseBottomNavBar(
                 val isSelected = selectedRoute == tab.route
                 val icon: ImageVector = when (tab) {
                     TopLevelTab.HOME -> when {
-                        isSelected && isCharging -> Icons.Filled.BatteryChargingFull
-                        isSelected && !isCharging -> Icons.Filled.Battery5Bar
-                        !isSelected && isCharging -> Icons.Outlined.BatteryChargingFull
-                        else -> Icons.Outlined.Battery5Bar
+                        isSelected && isCharging -> CellSenseIcons.Filled.BatteryChargingFull
+                        isSelected && !isCharging -> CellSenseIcons.Filled.Battery5Bar
+                        !isSelected && isCharging -> CellSenseIcons.Outlined.BatteryChargingFull
+                        else -> CellSenseIcons.Outlined.Battery5Bar
                     }
-                    TopLevelTab.HISTORY -> if (isSelected) Icons.AutoMirrored.Filled.ShowChart else Icons.AutoMirrored.Outlined.ShowChart
-                    TopLevelTab.USAGE -> if (isSelected) Icons.Filled.BarChart else Icons.Outlined.BarChart
-                    TopLevelTab.SETTINGS -> if (isSelected) Icons.Filled.Settings else Icons.Outlined.Settings
+                    TopLevelTab.HISTORY -> if (isSelected) CellSenseIcons.AutoMirrored.Filled.ShowChart else CellSenseIcons.AutoMirrored.Outlined.ShowChart
+                    TopLevelTab.USAGE -> if (isSelected) CellSenseIcons.Filled.BarChart else CellSenseIcons.Outlined.BarChart
+                    TopLevelTab.SETTINGS -> if (isSelected) CellSenseIcons.Filled.Settings else CellSenseIcons.Outlined.Settings
                 }
                 val activeIndicatorColor = colors.surfaceRaised
                 val activeIconTint = if (tab == TopLevelTab.HOME && isCharging) {

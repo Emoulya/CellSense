@@ -19,9 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeviceThermostat
-import androidx.compose.material.icons.outlined.NorthEast
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -153,7 +151,7 @@ fun HomeScreen(
             )
             LabHeaderChip(
                 text = TelemetryFormatters.formatTemperature(state.temperatureCelsius, state.temperatureUnit),
-                icon = Icons.Outlined.DeviceThermostat,
+                icon = CellSenseIcons.Outlined.DeviceThermostat,
                 onClick = onTemperatureClick,
                 accessibilityLabel = stringResource(UiR.string.cd_open_temperature),
                 statusDotColor = thermalStatusColor,
@@ -374,7 +372,7 @@ fun HomeScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Icon(
-                                    imageVector = Icons.Outlined.NorthEast,
+                                    imageVector = CellSenseIcons.Outlined.NorthEast,
                                     contentDescription = null,
                                     tint = colors.onSurfaceMuted,
                                     modifier = Modifier.size(16.dp),
@@ -442,7 +440,7 @@ fun HomeScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Icon(
-                                    imageVector = Icons.Outlined.NorthEast,
+                                    imageVector = CellSenseIcons.Outlined.NorthEast,
                                     contentDescription = null,
                                     tint = colors.onSurfaceMuted,
                                     modifier = Modifier.size(16.dp),

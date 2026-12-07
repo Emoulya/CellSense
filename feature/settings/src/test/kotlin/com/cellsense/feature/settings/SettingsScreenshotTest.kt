@@ -32,6 +32,7 @@ class SettingsScreenshotTest {
                     state = SettingsUiState(
                         preferences = UserPreferences(calibration = DeviceCalibration(detectedDesignCapacityMah = 5_000)),
                         chargeSessionCount = 6,
+                        hasUsagePermission = true,
                     ),
                     onSelectLanguage = {},
                     onSelectTemperatureUnit = {},
@@ -56,6 +57,7 @@ class SettingsScreenshotTest {
                     state = SettingsUiState(
                         preferences = UserPreferences(calibration = DeviceCalibration(detectedDesignCapacityMah = 5_000)),
                         chargeSessionCount = 6,
+                        hasUsagePermission = true,
                     ),
                     onSelectLanguage = {},
                     onSelectTemperatureUnit = {},

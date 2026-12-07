@@ -13,9 +13,6 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class com.cellsense.**$$serializer { *; }
--keepclassmembers class com.cellsense.** {
-    *** Companion;
-}
 -keepclasseswithmembers class com.cellsense.** {
     kotlinx.serialization.KSerializer serializer(...);
 }

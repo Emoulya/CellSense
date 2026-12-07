@@ -22,12 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Memory
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -280,7 +275,7 @@ fun UsageScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.CalendarToday,
+                                imageVector = CellSenseIcons.Outlined.CalendarToday,
                                 contentDescription = null,
                                 tint = colors.onSurfaceMuted,
                                 modifier = Modifier.size(13.dp),
@@ -589,10 +584,10 @@ private fun AppUsageBreakdownCard(
                 } else {
                     Icon(
                         imageVector = when (row.bucketKind) {
-                            UsageBucketKind.SCREEN_OFF_STANDBY -> Icons.Outlined.DarkMode
+                            UsageBucketKind.SCREEN_OFF_STANDBY -> CellSenseIcons.Outlined.DarkMode
                             UsageBucketKind.SYSTEM_LAUNCHER,
-                            UsageBucketKind.LEGACY_SYSTEM_BACKGROUND -> Icons.Outlined.Memory
-                            UsageBucketKind.USER_APP -> Icons.Outlined.Apps
+                            UsageBucketKind.LEGACY_SYSTEM_BACKGROUND -> CellSenseIcons.Outlined.Memory
+                            UsageBucketKind.USER_APP -> CellSenseIcons.Outlined.Apps
                         },
                         contentDescription = null,
                         tint = when (row.bucketKind) {
@@ -637,7 +632,7 @@ private fun AppUsageBreakdownCard(
                     maxLines = 1,
                 )
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    imageVector = CellSenseIcons.AutoMirrored.Outlined.KeyboardArrowRight,
                     contentDescription = null,
                     tint = colors.onSurfaceMuted,
                     modifier = Modifier.size(16.dp),

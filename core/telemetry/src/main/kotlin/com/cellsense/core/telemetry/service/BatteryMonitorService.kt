@@ -67,10 +67,6 @@ class BatteryMonitorService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
         return START_STICKY
     }
 
@@ -147,12 +143,6 @@ class BatteryMonitorService : LifecycleService() {
                     } else if (historyEpoch != observedHistoryEpoch) {
                         observedHistoryEpoch = historyEpoch
                         stateMachine.clearOngoingChargingSession()
-                    }
-                    if (!currentPrefs.isBackgroundMonitorEnabled && !uiActivityMonitor.isUiActive.value) {
-                        writeBuffer.flush()
-                        usageRepository.flushUsageBuffer()
-                        stopSelf()
-                        return@collect
                     }
 
                     uiActivityMonitor.setScreenInteractive(snapshot.isScreenOn)
@@ -304,6 +294,5 @@ class BatteryMonitorService : LifecycleService() {
         private const val TAG = "BatteryMonitorService"
         private const val CHANNEL_ID = "cellsense_telemetry_channel"
         private const val NOTIFICATION_ID = 1001
-        const val ACTION_STOP = "com.cellsense.core.telemetry.ACTION_STOP"
     }
 }

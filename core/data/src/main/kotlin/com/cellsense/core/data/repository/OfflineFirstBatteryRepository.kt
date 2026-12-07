@@ -11,7 +11,6 @@ import com.cellsense.core.domain.repository.BatteryHardwareSource
 import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.HistoryRange
-import com.cellsense.core.model.MetricStatistics
 import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TimeRange
 import kotlinx.coroutines.CoroutineDispatcher
@@ -25,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -45,7 +45,6 @@ class OfflineFirstBatteryRepository @Inject constructor(
     @ApplicationScope applicationScope: CoroutineScope,
 ) : BatteryTelemetryRepository {
 
-    private val samplingIntervalMs = MutableStateFlow(1_000L)
     private val liveRingBuffer = MutableStateFlow<List<TelemetrySample>>(emptyList())
 
     @Volatile
@@ -55,7 +54,7 @@ class OfflineFirstBatteryRepository @Inject constructor(
         get() = _currentSnapshot
 
     override val liveSnapshot: Flow<BatterySnapshot> = hardwareSource
-        .observeLiveSnapshots(samplingIntervalMs)
+        .observeLiveSnapshots(flowOf(1_000L))
         .onEach { snap ->
             _currentSnapshot = snap
             appendToRingBuffer(snap)
@@ -193,30 +192,6 @@ class OfflineFirstBatteryRepository @Inject constructor(
         withContext(ioDispatcher) {
             telemetryDao.insertSamples(samples.map { it.toEntity() })
         }
-    }
-
-    override suspend fun computeStatistics(
-        samples: List<TelemetrySample>,
-        valueSelector: (TelemetrySample) -> Double,
-    ): MetricStatistics = withContext(defaultDispatcher) {
-        if (samples.isEmpty()) {
-            return@withContext MetricStatistics(0.0, 0.0, 0.0, 0)
-        }
-        var sum = 0.0
-        var minVal = Double.POSITIVE_INFINITY
-        var maxVal = Double.NEGATIVE_INFINITY
-        samples.forEach { sample ->
-            val v = valueSelector(sample)
-            sum += v
-            if (v < minVal) minVal = v
-            if (v > maxVal) maxVal = v
-        }
-        MetricStatistics(
-            average = sum / samples.size,
-            minimum = minVal,
-            maximum = maxVal,
-            sampleCount = samples.size,
-        )
     }
 
     companion object {
