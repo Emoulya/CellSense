@@ -4,8 +4,6 @@ import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.usecase.ObserveDischargeDetailUseCase
-import com.cellsense.core.domain.usecase.ObserveHealthSummaryUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.BatteryHealthTier
 import com.cellsense.core.model.ChargeStatus
 import com.cellsense.core.model.DischargeSession
@@ -72,7 +70,7 @@ class SessionsViewModelTest {
             val viewModel = DischargeViewModel(
                 sessionId = 7L,
                 observeDischargeDetail = ObserveDischargeDetailUseCase(sessionRepo, telemetryRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
             )
 
@@ -121,8 +119,8 @@ class SessionsViewModelTest {
             }
 
             val viewModel = HealthViewModel(
-                observeHealthSummary = ObserveHealthSummaryUseCase(sessionRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                sessionRepository = sessionRepo,
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
             )
 
@@ -165,8 +163,8 @@ class SessionsViewModelTest {
             }
 
             val viewModel = HealthViewModel(
-                observeHealthSummary = ObserveHealthSummaryUseCase(sessionRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                sessionRepository = sessionRepo,
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
             )
 

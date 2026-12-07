@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MonitorHeart
-import androidx.compose.material.icons.outlined.VerifiedUser
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,7 +121,7 @@ fun HealthScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.MonitorHeart,
+                    imageVector = CellSenseIcons.Outlined.MonitorHeart,
                     contentDescription = null,
                     tint = heroAccent,
                     modifier = Modifier.size(18.dp),
@@ -161,7 +159,7 @@ fun HealthScreen(
         }
         LabBannerCard(
             text = bannerText,
-            icon = Icons.Outlined.VerifiedUser,
+            icon = CellSenseIcons.Outlined.VerifiedUser,
             accentColor = heroAccent,
             isMultiline = true,
         )

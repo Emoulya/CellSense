@@ -7,11 +7,9 @@ import com.cellsense.core.common.math.EmaFilter
 import com.cellsense.core.common.math.LttbDownsampler
 import com.cellsense.core.common.math.RateAndLifeEstimator
 import com.cellsense.core.designsystem.components.ChartPoint
-import com.cellsense.core.domain.usecase.ObserveHealthSummaryUseCase
-import com.cellsense.core.domain.usecase.ObserveLatestSessionsUseCase
-import com.cellsense.core.domain.usecase.ObserveLiveBatteryUseCase
-import com.cellsense.core.domain.usecase.ObserveMetricWindowUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.domain.repository.SessionRepository
+import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
 import com.cellsense.core.model.ChargingSession
@@ -39,11 +37,9 @@ import kotlin.math.ceil
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    observeLiveBattery: ObserveLiveBatteryUseCase,
-    observeUserPreferences: ObserveUserPreferencesUseCase,
-    observeHealthSummary: ObserveHealthSummaryUseCase,
-    observeLatestSessions: ObserveLatestSessionsUseCase,
-    observeMetricWindow: ObserveMetricWindowUseCase,
+    telemetryRepository: BatteryTelemetryRepository,
+    settingsRepository: SettingsRepository,
+    sessionRepository: SessionRepository,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -53,7 +49,7 @@ class HomeViewModel @Inject constructor(
     private var lastIsChargingState: Boolean? = null
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
-    private val initialState: HomeUiState = observeLiveBattery.currentOrNull()?.let { snap ->
+    private val initialState: HomeUiState = telemetryRepository.currentSnapshot?.let { snap ->
         buildUiState(
             snapshot = snap,
             prefs = UserPreferences(),
@@ -73,25 +69,25 @@ class HomeViewModel @Inject constructor(
                 latestCharging = null,
                 latestDischarge = null,
                 recentDischarges = emptyList(),
-                samples = observeMetricWindow.recentRingSamples(TimeRange.SIX_HOURS),
+                samples = telemetryRepository.getRecentRingSamples(TimeRange.SIX_HOURS),
             ),
         )
     } ?: HomeUiState()
 
     val uiState: StateFlow<HomeUiState> = run {
         val baseFlow = combine(
-            observeLiveBattery(),
-            observeUserPreferences(),
-            observeHealthSummary(),
+            telemetryRepository.liveSnapshot,
+            settingsRepository.userPreferences,
+            sessionRepository.observeHealthSummary(),
         ) { snapshot, prefs, health ->
             Triple(snapshot, prefs, health)
         }
 
         val sessionFlow = combine(
-            observeLatestSessions.latestCharging(),
-            observeLatestSessions.latestDischarge(),
-            observeLatestSessions.recentDischarges(),
-            observeMetricWindow(TimeRange.SIX_HOURS),
+            sessionRepository.observeLatestChargingSession(),
+            sessionRepository.observeLatestDischargeSession(),
+            sessionRepository.observeRecentCompletedDischarges(),
+            telemetryRepository.observeSamples(TimeRange.SIX_HOURS),
         ) { charging, discharge, recentDischarges, samples ->
             SessionBundle(charging, discharge, recentDischarges, samples)
         }

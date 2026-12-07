@@ -4,11 +4,6 @@ import app.cash.turbine.test
 import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
-import com.cellsense.core.domain.usecase.ObserveHealthSummaryUseCase
-import com.cellsense.core.domain.usecase.ObserveLatestSessionsUseCase
-import com.cellsense.core.domain.usecase.ObserveLiveBatteryUseCase
-import com.cellsense.core.domain.usecase.ObserveMetricWindowUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.BatteryHealthTier
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
@@ -95,11 +90,9 @@ class HomeViewModelTest {
         }
 
         val viewModel = HomeViewModel(
-            observeLiveBattery = ObserveLiveBatteryUseCase(telemetryRepo),
-            observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
-            observeHealthSummary = ObserveHealthSummaryUseCase(sessionRepo),
-            observeLatestSessions = ObserveLatestSessionsUseCase(sessionRepo),
-            observeMetricWindow = ObserveMetricWindowUseCase(telemetryRepo),
+            telemetryRepository = telemetryRepo,
+            settingsRepository = settingsRepo,
+            sessionRepository = sessionRepo,
             defaultDispatcher = testDispatcher,
         )
 
@@ -171,11 +164,9 @@ class HomeViewModelTest {
             }
 
             val viewModel = HomeViewModel(
-                observeLiveBattery = ObserveLiveBatteryUseCase(telemetryRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
-                observeHealthSummary = ObserveHealthSummaryUseCase(sessionRepo),
-                observeLatestSessions = ObserveLatestSessionsUseCase(sessionRepo),
-                observeMetricWindow = ObserveMetricWindowUseCase(telemetryRepo),
+                telemetryRepository = telemetryRepo,
+                settingsRepository = settingsRepo,
+                sessionRepository = sessionRepo,
                 defaultDispatcher = testDispatcher,
             )
 

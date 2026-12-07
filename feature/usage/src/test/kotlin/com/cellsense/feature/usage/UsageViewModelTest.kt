@@ -3,7 +3,6 @@ package com.cellsense.feature.usage
 import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.domain.usecase.ObserveUsageDashboardUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.AppUsageDrain
 import com.cellsense.core.model.DailyScreenUsage
 import com.cellsense.core.model.ScreenOnSource
@@ -87,7 +86,7 @@ class UsageViewModelTest {
 
             val viewModel = UsageViewModel(
                 observeUsageDashboard = ObserveUsageDashboardUseCase(usageRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
                 ioDispatcher = testDispatcher,
             )
@@ -173,7 +172,7 @@ class UsageViewModelTest {
 
             val viewModel = UsageViewModel(
                 observeUsageDashboard = ObserveUsageDashboardUseCase(usageRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
                 ioDispatcher = testDispatcher,
             )

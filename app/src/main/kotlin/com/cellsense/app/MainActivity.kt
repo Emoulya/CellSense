@@ -84,14 +84,7 @@ class MainActivity : AppCompatActivity() {
                         settingsRepository.userPreferences
                             .map { it.language.tag }
                             .distinctUntilChanged()
-                            .collect { tag ->
-                                val desired = LocaleListCompat.forLanguageTags(tag)
-                                val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
-                                val normalizedCurrent = if (currentTags == "in") "id" else currentTags
-                                if (normalizedCurrent != tag) {
-                                    AppCompatDelegate.setApplicationLocales(desired)
-                                }
-                            }
+                            .collect(::applyLocaleIfNeeded)
                     }
                     kotlinx.coroutines.awaitCancellation()
                 } finally {
@@ -142,12 +135,7 @@ class MainActivity : AppCompatActivity() {
                     reducedMotion = CellSenseTheme.isReducedMotion,
                     onApplyLanguage = { targetLang ->
                         settingsRepository.setLanguage(targetLang)
-                        val desired = LocaleListCompat.forLanguageTags(targetLang.tag)
-                        val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
-                        val normalizedCurrent = if (currentTags == "in") "id" else currentTags
-                        if (normalizedCurrent != targetLang.tag) {
-                            AppCompatDelegate.setApplicationLocales(desired)
-                        }
+                        applyLocaleIfNeeded(targetLang.tag)
                     },
                     onApplyTheme = { targetTheme ->
                         settingsRepository.setTheme(targetTheme)
@@ -171,6 +159,14 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun applyLocaleIfNeeded(tag: String) {
+        val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        val normalizedCurrent = if (currentTags == "in") "id" else currentTags
+        if (normalizedCurrent != tag) {
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
         }
     }
 }

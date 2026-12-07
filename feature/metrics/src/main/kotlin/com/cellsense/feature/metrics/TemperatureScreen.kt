@@ -10,11 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.AcUnit
-import androidx.compose.material.icons.outlined.DeviceThermostat
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,22 +81,22 @@ fun TemperatureScreen(
         state.condition == ThermalCondition.OVERHEAT || displayCelsius >= 43f -> Triple(
             stringResource(UiR.string.temp_safe_overheat),
             colors.negative,
-            Icons.Filled.Warning,
+            CellSenseIcons.Filled.Warning,
         )
         displayCelsius > 36f -> Triple(
             stringResource(UiR.string.temp_safe_warm),
             colors.charge,
-            Icons.Filled.Warning,
+            CellSenseIcons.Filled.Warning,
         )
         state.condition == ThermalCondition.COLD || displayCelsius < 15f -> Triple(
             stringResource(UiR.string.temp_safe_cool),
             colors.discharge,
-            Icons.Outlined.AcUnit,
+            CellSenseIcons.Outlined.AcUnit,
         )
         else -> Triple(
             stringResource(UiR.string.temp_safe_within),
             colors.positive,
-            Icons.Filled.VerifiedUser,
+            CellSenseIcons.Filled.VerifiedUser,
         )
     }
 
@@ -136,7 +132,7 @@ fun TemperatureScreen(
             ),
             isScrubbing = activeScrub != null,
             onResetScrub = { scrubIndex = null },
-            leadingIcon = Icons.Outlined.DeviceThermostat,
+            leadingIcon = CellSenseIcons.Outlined.DeviceThermostat,
             leadingIconTint = safetyColor,
         )
 

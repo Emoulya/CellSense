@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Bolt
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,7 +95,7 @@ fun WattageScreen(
             secondaryText = "${TelemetryFormatters.formatCurrentMa(state.currentMa)} · ${TelemetryFormatters.formatVoltageMv(state.voltageMv)}",
             isScrubbing = activeScrub != null,
             onResetScrub = { scrubIndex = null },
-            leadingIcon = if (state.isCharging) Icons.Filled.BatteryChargingFull else Icons.Filled.Bolt,
+            leadingIcon = if (state.isCharging) CellSenseIcons.Filled.BatteryChargingFull else CellSenseIcons.Filled.Bolt,
             leadingIconTint = accent,
         )
 

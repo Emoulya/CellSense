@@ -13,7 +13,6 @@ import com.cellsense.core.model.ForegroundUsageSlice
 import com.cellsense.core.model.HealthMeasurement
 import com.cellsense.core.model.HealthSummary
 import com.cellsense.core.model.HistoryRange
-import com.cellsense.core.model.MetricStatistics
 import com.cellsense.core.model.SystemDailyUsageSummary
 import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TemperatureUnit
@@ -30,7 +29,6 @@ interface BatteryHardwareSource {
 
 interface ForegroundAppSource {
     fun hasUsageAccess(): Boolean
-    suspend fun getCurrentForegroundApp(): Pair<String, String>?
     suspend fun getForegroundSlices(
         startMs: Long,
         endMs: Long,
@@ -55,7 +53,6 @@ interface BatteryTelemetryRepository {
     fun observeHistorySamples(historyRange: HistoryRange): Flow<List<TelemetrySample>>
     fun observeSamplesBetween(startMs: Long, endMs: Long): Flow<List<TelemetrySample>>
     suspend fun persistSamples(samples: List<TelemetrySample>)
-    suspend fun computeStatistics(samples: List<TelemetrySample>, valueSelector: (TelemetrySample) -> Double): MetricStatistics
 }
 
 interface SessionRepository {
@@ -103,14 +100,6 @@ interface UsageRepository {
         monitoredDeltaMs: Long = 0L,
     ) {}
     suspend fun flushUsageBuffer() {}
-    suspend fun recordUsageInterval(
-        epochDay: Long,
-        deltaMs: Long,
-        isScreenOn: Boolean,
-        drainMah: Double,
-        foregroundPackage: String?,
-        foregroundLabel: String?,
-    )
 }
 
 interface SettingsRepository {
@@ -120,7 +109,6 @@ interface SettingsRepository {
     suspend fun setTheme(theme: ThemePreference)
     suspend fun setBackgroundMonitorEnabled(enabled: Boolean)
     suspend fun setDesignCapacityOverride(mah: Int?)
-    suspend fun setDetectedDesignCapacity(mah: Int)
     suspend fun setDualCellMultiplier(multiplier: Int)
     suspend fun setCurrentScaleMode(mode: CurrentScaleMode)
     suspend fun setCurrentPolarityMode(mode: CurrentPolarityMode)

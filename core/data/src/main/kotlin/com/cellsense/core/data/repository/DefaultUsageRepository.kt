@@ -437,31 +437,6 @@ class DefaultUsageRepository internal constructor(
         }
     }
 
-    override suspend fun recordUsageInterval(
-        epochDay: Long,
-        deltaMs: Long,
-        isScreenOn: Boolean,
-        drainMah: Double,
-        foregroundPackage: String?,
-        foregroundLabel: String?,
-    ) {
-        if (deltaMs <= 0L) return
-        recordUsageSlices(
-            slices = listOf(
-                ForegroundUsageSlice(
-                    epochDay = epochDay,
-                    packageName = foregroundPackage,
-                    appLabel = foregroundLabel,
-                    durationMs = deltaMs,
-                    isScreenOn = isScreenOn,
-                ),
-            ),
-            totalDrainMah = drainMah,
-            monitoredDeltaMs = deltaMs,
-        )
-        flushUsageBuffer()
-    }
-
     private suspend fun persistReconciledDays(
         summaries: Map<Long, SystemDailyUsageSummary>,
         todayEpochDay: Long,

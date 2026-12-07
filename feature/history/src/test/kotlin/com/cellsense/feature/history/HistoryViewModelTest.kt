@@ -4,7 +4,6 @@ import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.usecase.ObserveHistoryFeedUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.ChargeStatus
 import com.cellsense.core.model.ChargingSession
 import com.cellsense.core.model.HistoryMetric
@@ -77,7 +76,7 @@ class HistoryViewModelTest {
 
             val viewModel = HistoryViewModel(
                 observeHistoryFeed = ObserveHistoryFeedUseCase(telemetryRepo, sessionRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
             )
 

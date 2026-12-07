@@ -5,8 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.designsystem.components.ChartPoint
+import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.usecase.ObserveDischargeDetailUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TemperatureUnit
 import com.cellsense.core.ui.format.TelemetryFormatters
@@ -71,7 +71,7 @@ data class DischargeUiState(
 class DischargeViewModel @AssistedInject constructor(
     @Assisted sessionId: Long?,
     observeDischargeDetail: ObserveDischargeDetailUseCase,
-    observeUserPreferences: ObserveUserPreferencesUseCase,
+    settingsRepository: SettingsRepository,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -82,7 +82,7 @@ class DischargeViewModel @AssistedInject constructor(
 
     val uiState: StateFlow<DischargeUiState> = combine(
         observeDischargeDetail(sessionId),
-        observeUserPreferences(),
+        settingsRepository.userPreferences,
     ) { detail, prefs ->
             val session = detail.session
             if (session == null) {

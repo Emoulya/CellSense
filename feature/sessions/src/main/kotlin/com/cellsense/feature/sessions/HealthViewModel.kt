@@ -5,8 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.designsystem.components.ChartPoint
-import com.cellsense.core.domain.usecase.ObserveHealthSummaryUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
+import com.cellsense.core.domain.repository.SessionRepository
+import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.model.BatteryHealthTier
 import com.cellsense.core.model.ThermalCondition
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -48,14 +48,14 @@ data class HealthUiState(
 
 @HiltViewModel
 class HealthViewModel @Inject constructor(
-    observeHealthSummary: ObserveHealthSummaryUseCase,
-    observeUserPreferences: ObserveUserPreferencesUseCase,
+    sessionRepository: SessionRepository,
+    settingsRepository: SettingsRepository,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     val uiState: StateFlow<HealthUiState> = combine(
-        observeHealthSummary(),
-        observeUserPreferences(),
+        sessionRepository.observeHealthSummary(),
+        settingsRepository.userPreferences,
     ) { summary, prefs ->
             val locale = Locale.forLanguageTag(prefs.language.tag)
             val zone = ZoneId.systemDefault()

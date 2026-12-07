@@ -65,19 +65,6 @@ class AndroidForegroundAppSource @Inject constructor(
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    override suspend fun getCurrentForegroundApp(): Pair<String, String>? = withContext(ioDispatcher) {
-        if (!hasUsageAccess()) return@withContext null
-        val now = System.currentTimeMillis()
-        val slices = getForegroundSlices(
-            startMs = now - 1_000L,
-            endMs = now,
-            isScreenOn = powerManager?.isInteractive ?: true,
-        )
-        val activeSlice = slices.lastOrNull { it.isScreenOn && !it.packageName.isNullOrBlank() }
-        val pkg = activeSlice?.packageName ?: return@withContext null
-        pkg to (activeSlice.appLabel ?: resolveAppLabel(pkg))
-    }
-
     override suspend fun getForegroundSlices(
         startMs: Long,
         endMs: Long,

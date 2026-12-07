@@ -2,11 +2,9 @@ package com.cellsense.feature.metrics
 
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.designsystem.components.ChartPoint
-import com.cellsense.core.domain.usecase.ObserveLiveBatteryUseCase
-import com.cellsense.core.domain.usecase.ObserveMetricWindowUseCase
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
 import com.cellsense.core.model.CurrentDirectionMode
@@ -19,14 +17,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.stateIn
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -45,13 +37,11 @@ data class ElectricCurrentUiState(
     val maxMa: Int = 0,
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel(assistedFactory = ElectricCurrentViewModel.Factory::class)
 class ElectricCurrentViewModel @AssistedInject constructor(
     @Assisted initialMode: CurrentDirectionMode,
-    observeLiveBattery: ObserveLiveBatteryUseCase,
-    private val observeMetricWindow: ObserveMetricWindowUseCase,
-    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    telemetryRepository: BatteryTelemetryRepository,
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -62,35 +52,22 @@ class ElectricCurrentViewModel @AssistedInject constructor(
     private val selectedMode = MutableStateFlow(initialMode)
     private val selectedRange = MutableStateFlow(TimeRange.TEN_MIN)
 
-    private val initialState: ElectricCurrentUiState = observeLiveBattery.currentOrNull()?.let { snap ->
-        buildState(
-            snapshot = snap,
-            samples = observeMetricWindow.recentRingSamples(TimeRange.TEN_MIN),
-            mode = initialMode,
-            range = TimeRange.TEN_MIN,
-        )
-    } ?: ElectricCurrentUiState(mode = initialMode)
-
-    val uiState: StateFlow<ElectricCurrentUiState> = combine(
-        observeLiveBattery(),
-        selectedRange.flatMapLatest { range -> observeMetricWindow(range) },
-        selectedMode,
-        selectedRange,
-    ) { snapshot, samples, mode, range ->
-        buildState(snapshot = snapshot, samples = samples, mode = mode, range = range)
-    }
-        .flowOn(defaultDispatcher)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
-            initialValue = initialState,
-        )
+    val uiState: StateFlow<ElectricCurrentUiState> = MetricChartBuilder.createWindowStateFlow(
+        viewModel = this,
+        telemetryRepository = telemetryRepository,
+        defaultDispatcher = defaultDispatcher,
+        selectedRange = selectedRange,
+        extraFlow = selectedMode,
+        initialExtra = initialMode,
+        emptyFallback = ElectricCurrentUiState(mode = initialMode),
+        transform = ::buildState,
+    )
 
     private fun buildState(
         snapshot: BatterySnapshot,
         samples: List<TelemetrySample>,
-        mode: CurrentDirectionMode,
         range: TimeRange,
+        mode: CurrentDirectionMode,
     ): ElectricCurrentUiState {
         val modeSamples = samples.filter { s ->
             when (mode) {

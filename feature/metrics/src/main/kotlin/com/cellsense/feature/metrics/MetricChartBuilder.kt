@@ -1,12 +1,27 @@
 package com.cellsense.feature.metrics
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.cellsense.core.designsystem.components.ChartPoint
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.MetricStatistics
 import com.cellsense.core.model.TelemetrySample
 import com.cellsense.core.model.TimeRange
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -113,5 +128,60 @@ internal object MetricChartBuilder {
             maximum = maxVal,
             sampleCount = samples.size,
         )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun <State> createWindowStateFlow(
+        viewModel: ViewModel,
+        telemetryRepository: BatteryTelemetryRepository,
+        defaultDispatcher: CoroutineDispatcher,
+        selectedRange: MutableStateFlow<TimeRange>,
+        emptyFallback: State,
+        transform: (BatterySnapshot, List<TelemetrySample>, TimeRange) -> State,
+    ): StateFlow<State> = createWindowStateFlow(
+        viewModel = viewModel,
+        telemetryRepository = telemetryRepository,
+        defaultDispatcher = defaultDispatcher,
+        selectedRange = selectedRange,
+        extraFlow = flowOf(Unit),
+        initialExtra = Unit,
+        emptyFallback = emptyFallback,
+        transform = { snapshot, samples, range, _ -> transform(snapshot, samples, range) },
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun <Extra, State> createWindowStateFlow(
+        viewModel: ViewModel,
+        telemetryRepository: BatteryTelemetryRepository,
+        defaultDispatcher: CoroutineDispatcher,
+        selectedRange: MutableStateFlow<TimeRange>,
+        extraFlow: Flow<Extra>,
+        initialExtra: Extra,
+        emptyFallback: State,
+        transform: (BatterySnapshot, List<TelemetrySample>, TimeRange, Extra) -> State,
+    ): StateFlow<State> {
+        val initial = telemetryRepository.currentSnapshot?.let { snap ->
+            transform(
+                snap,
+                telemetryRepository.getRecentRingSamples(TimeRange.TEN_MIN),
+                TimeRange.TEN_MIN,
+                initialExtra,
+            )
+        } ?: emptyFallback
+
+        return combine(
+            telemetryRepository.liveSnapshot,
+            selectedRange.flatMapLatest { range -> telemetryRepository.observeSamples(range) },
+            selectedRange,
+            extraFlow,
+        ) { snapshot, samples, range, extra ->
+            transform(snapshot, samples, range, extra)
+        }
+            .flowOn(defaultDispatcher)
+            .stateIn(
+                scope = viewModel.viewModelScope,
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+                initialValue = initial,
+            )
     }
 }

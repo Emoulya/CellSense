@@ -2,9 +2,6 @@ package com.cellsense.feature.metrics
 
 import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.domain.repository.SettingsRepository
-import com.cellsense.core.domain.usecase.ObserveLiveBatteryUseCase
-import com.cellsense.core.domain.usecase.ObserveMetricWindowUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
 import com.cellsense.core.model.CurrentDirectionMode
@@ -91,8 +88,7 @@ class MetricsViewModelsTest {
 
             val viewModel = ElectricCurrentViewModel(
                 initialMode = CurrentDirectionMode.CHARGING,
-                observeLiveBattery = ObserveLiveBatteryUseCase(telemetryRepo),
-                observeMetricWindow = ObserveMetricWindowUseCase(telemetryRepo),
+                telemetryRepository = telemetryRepo,
                 defaultDispatcher = testDispatcher,
             )
 
@@ -134,9 +130,8 @@ class MetricsViewModelsTest {
             }
 
             val viewModel = TemperatureViewModel(
-                observeLiveBattery = ObserveLiveBatteryUseCase(telemetryRepo),
-                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
-                observeMetricWindow = ObserveMetricWindowUseCase(telemetryRepo),
+                telemetryRepository = telemetryRepo,
+                settingsRepository = settingsRepo,
                 defaultDispatcher = testDispatcher,
             )
 

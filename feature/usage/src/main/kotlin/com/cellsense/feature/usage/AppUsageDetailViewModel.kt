@@ -5,8 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.common.di.IoDispatcher
 import com.cellsense.core.designsystem.components.DailyBarEntry
-import com.cellsense.core.domain.usecase.ObserveAppUsageDetailUseCase
-import com.cellsense.core.domain.usecase.ObserveUserPreferencesUseCase
+import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.model.AppUsageDrain
 import com.cellsense.core.model.AppUsageHistory
 import com.cellsense.core.model.UsageBucketKind
@@ -40,8 +40,8 @@ class AppUsageDetailViewModel @AssistedInject constructor(
     @Assisted("initialEpochDay") private val initialEpochDay: Long?,
     @Assisted("appLabelHint") private val appLabelHint: String,
     @Assisted("bucketKindName") private val bucketKindName: String,
-    private val observeAppUsageDetail: ObserveAppUsageDetailUseCase,
-    observeUserPreferences: ObserveUserPreferencesUseCase,
+    private val usageRepository: UsageRepository,
+    settingsRepository: SettingsRepository,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
     @IoDispatcher val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
@@ -71,22 +71,22 @@ class AppUsageDetailViewModel @AssistedInject constructor(
         },
     )
     private val currentTodayEpochDay = MutableStateFlow(LocalDate.now().toEpochDay())
-    private val hasUsagePermission = MutableStateFlow(observeAppUsageDetail.hasUsagePermission())
+    private val hasUsagePermission = MutableStateFlow(usageRepository.hasUsageAccessPermission())
     private val clockNowMs = MutableStateFlow(System.currentTimeMillis())
 
     init {
         if (hasUsagePermission.value) {
             viewModelScope.launch {
-                observeAppUsageDetail.refreshSystemUsage(days = 7)
+                usageRepository.refreshSystemUsageSnapshot(days = 7)
             }
         }
     }
 
     val uiState: StateFlow<AppUsageDetailUiState> = combine(
-        observeAppUsageDetail(packageName = packageName, days = 7),
+        usageRepository.observeAppUsageHistory(packageName = packageName, days = 7),
         combine(periodScope, selectedEpochDay, chartMetric, ::Triple),
         combine(currentTodayEpochDay, hasUsagePermission, clockNowMs, ::Triple),
-        observeUserPreferences(),
+        settingsRepository.userPreferences,
     ) { history, (scope, reqEpochDay, metric), (todayEpochDay, permissionGranted, nowMs), prefs ->
         buildUiState(
             history = history,
@@ -138,11 +138,11 @@ class AppUsageDetailViewModel @AssistedInject constructor(
         if (currentTodayEpochDay.value != nowToday) {
             currentTodayEpochDay.value = nowToday
         }
-        val granted = observeAppUsageDetail.hasUsagePermission()
+        val granted = usageRepository.hasUsageAccessPermission()
         hasUsagePermission.value = granted
         if (granted) {
             viewModelScope.launch {
-                observeAppUsageDetail.refreshSystemUsage(days = 7)
+                usageRepository.refreshSystemUsageSnapshot(days = 7)
             }
         }
     }

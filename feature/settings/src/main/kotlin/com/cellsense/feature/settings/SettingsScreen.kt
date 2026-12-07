@@ -1,10 +1,6 @@
 package com.cellsense.feature.settings
 
-import android.app.AppOpsManager
-import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.os.Process
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,10 +19,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +53,7 @@ import com.cellsense.core.designsystem.components.LabOutlineDivider
 import com.cellsense.core.designsystem.components.LabStatusChip
 import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.components.SegmentedPillBar
+import com.cellsense.core.designsystem.icons.CellSenseIcons
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 import com.cellsense.core.model.AppLanguage
@@ -85,11 +78,10 @@ fun SettingsRoute(
     val clearedMessage = stringResource(UiR.string.settings_clear_done)
     val colors = CellSenseTheme.colors
 
-    LaunchedEffect(Unit) {
-        viewModel.uiEvent.collect { event ->
-            when (event) {
-                SettingsEvent.ChargeHistoryCleared -> snackbarHostState.showSnackbar(clearedMessage)
-            }
+    LaunchedEffect(state.pendingClearedMessage) {
+        if (state.pendingClearedMessage) {
+            snackbarHostState.showSnackbar(clearedMessage)
+            viewModel.consumeClearedMessage()
         }
     }
 
@@ -105,6 +97,7 @@ fun SettingsRoute(
             onSelectCurrentScaleMode = viewModel::selectCurrentScaleMode,
             onSelectCurrentPolarityMode = viewModel::selectCurrentPolarityMode,
             onClearChargeHistory = viewModel::clearChargeHistory,
+            onRefreshUsagePermission = viewModel::refreshUsagePermission,
         )
         SnackbarHost(
             hostState = snackbarHostState,
@@ -134,6 +127,7 @@ fun SettingsScreen(
     onSelectCurrentPolarityMode: (CurrentPolarityMode) -> Unit,
     onClearChargeHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onRefreshUsagePermission: () -> Unit = {},
     hasUsagePermissionOverride: Boolean? = null,
 ) {
     val colors = CellSenseTheme.colors
@@ -145,15 +139,13 @@ fun SettingsScreen(
 
     var showCapacityDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
-    var usageGranted by remember(hasUsagePermissionOverride) {
-        mutableStateOf(hasUsagePermissionOverride ?: hasUsageStatsAccess(context))
-    }
+    val usageGranted = hasUsagePermissionOverride ?: state.hasUsagePermission
 
     if (hasUsagePermissionOverride == null) {
-        DisposableEffect(lifecycleOwner, context) {
+        DisposableEffect(lifecycleOwner, onRefreshUsagePermission) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    usageGranted = hasUsageStatsAccess(context)
+                    onRefreshUsagePermission()
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -316,7 +308,7 @@ fun SettingsScreen(
                 ),
                 valueColor = if (usageGranted) colors.positive else colors.discharge,
                 caption = stringResource(UiR.string.settings_usage_access_caption),
-                trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                trailingIcon = CellSenseIcons.AutoMirrored.Outlined.KeyboardArrowRight,
                 onClick = {
                     runCatching {
                         context.startActivity(
@@ -343,7 +335,7 @@ fun SettingsScreen(
                 value = capacityValueText,
                 valueColor = colors.discharge,
                 caption = stringResource(UiR.string.settings_design_capacity_caption),
-                trailingIcon = Icons.Outlined.Edit,
+                trailingIcon = CellSenseIcons.Outlined.Edit,
                 onClick = { showCapacityDialog = true },
             )
             LabOutlineDivider()
@@ -426,7 +418,7 @@ fun SettingsScreen(
                             color = colors.onSurfaceMuted,
                         )
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
+                            imageVector = CellSenseIcons.Outlined.DeleteOutline,
                             contentDescription = null,
                             tint = if (hasChargeSessions) colors.negative else colors.onSurfaceMuted,
                             modifier = Modifier.size(18.dp),
@@ -678,29 +670,6 @@ private fun ClearChargeHistoryDialog(
         },
     )
 }
-
-private fun hasUsageStatsAccess(context: Context): Boolean = runCatching {
-    val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-    val mode = when {
-        Build.VERSION.SDK_INT >= 36 -> appOps.checkOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName,
-            context.attributionTag,
-        )
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> @Suppress("DEPRECATION") appOps.unsafeCheckOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName,
-        )
-        else -> @Suppress("DEPRECATION") appOps.checkOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName,
-        )
-    }
-    mode == AppOpsManager.MODE_ALLOWED
-}.getOrDefault(false)
 
 @Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
