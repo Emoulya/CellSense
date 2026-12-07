@@ -41,6 +41,7 @@ data class UsageUiState(
     val dailyBars: ImmutableList<DailyBarEntry> = persistentListOf(),
     val barYAxisLabels: ImmutableList<String> = persistentListOf(),
     val selectedDayIndex: Int = 6,
+    val selectedEpochDay: Long? = null,
     val periodScope: UsagePeriodScope = UsagePeriodScope.SELECTED_DAY,
     val selectedDayLabel: String = "",
     val sortMode: UsageSortMode = UsageSortMode.BY_BATTERY,

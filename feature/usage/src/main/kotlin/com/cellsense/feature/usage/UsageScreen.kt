@@ -2,10 +2,7 @@ package com.cellsense.feature.usage
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.provider.Settings
-import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DarkMode
@@ -39,16 +37,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -72,13 +69,13 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import com.cellsense.core.ui.R as UiR
 
 @Composable
 fun UsageRoute(
     modifier: Modifier = Modifier,
     isVisible: Boolean = true,
+    onOpenAppDetail: (UsageAppRowUi, Long?) -> Unit = { _, _ -> },
     viewModel: UsageViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -108,6 +105,7 @@ fun UsageRoute(
         onSelectPeriodScope = viewModel::selectPeriodScope,
         onToggleShowAll = viewModel::toggleShowAllApps,
         onGrantUsageAccessClick = { openUsageAccessSettings(context) },
+        onAppClick = { row -> onOpenAppDetail(row, state.selectedEpochDay) },
         ioDispatcher = viewModel.ioDispatcher,
         modifier = modifier,
     )
@@ -122,6 +120,7 @@ fun UsageScreen(
     onGrantUsageAccessClick: () -> Unit,
     modifier: Modifier = Modifier,
     onSelectPeriodScope: (UsagePeriodScope) -> Unit = {},
+    onAppClick: (UsageAppRowUi) -> Unit = {},
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val colors = CellSenseTheme.colors
@@ -444,6 +443,7 @@ fun UsageScreen(
                     row = row,
                     sortMode = state.sortMode,
                     ioDispatcher = ioDispatcher,
+                    onClick = { onAppClick(row) },
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
@@ -486,6 +486,7 @@ private fun AppUsageBreakdownCard(
     row: UsageAppRowUi,
     sortMode: UsageSortMode,
     ioDispatcher: CoroutineDispatcher,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CellSenseTheme.colors
@@ -556,8 +557,14 @@ private fun AppUsageBreakdownCard(
         else -> colors.discharge
     }
 
+    val openDetailCd = stringResource(UiR.string.cd_open_app_detail, displayTitle)
     LabSurfaceCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                onClick(label = openDetailCd, action = null)
+            },
+        onClick = onClick,
         contentPadding = 14.dp,
     ) {
         Row(
@@ -619,12 +626,23 @@ private fun AppUsageBreakdownCard(
                 )
             }
 
-            Text(
-                text = primaryReadout,
-                style = CellSenseTheme.typography.metricCompact,
-                color = primaryColor,
-                maxLines = 1,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = primaryReadout,
+                    style = CellSenseTheme.typography.metricCompact,
+                    color = primaryColor,
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.onSurfaceMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -647,54 +665,6 @@ private fun AppUsageBreakdownCard(
             }
         }
     }
-}
-
-private object AppIconBitmapCache {
-    private val cache = LruCache<String, ImageBitmap>(64)
-
-    fun get(packageName: String): ImageBitmap? = cache.get(packageName)
-
-    fun put(packageName: String, bitmap: ImageBitmap) {
-        cache.put(packageName, bitmap)
-    }
-}
-
-@Composable
-private fun rememberAppIconBitmap(
-    packageName: String,
-    isSystemOrBackground: Boolean,
-    ioDispatcher: CoroutineDispatcher,
-): ImageBitmap? {
-    val context = LocalContext.current
-    val cached = remember(packageName, isSystemOrBackground) {
-        if (isSystemOrBackground) null else AppIconBitmapCache.get(packageName)
-    }
-    val bitmap by produceState<ImageBitmap?>(initialValue = cached, packageName, isSystemOrBackground) {
-        if (isSystemOrBackground) {
-            value = null
-            return@produceState
-        }
-        AppIconBitmapCache.get(packageName)?.let { hit ->
-            value = hit
-            return@produceState
-        }
-        val loaded = withContext(ioDispatcher) {
-            runCatching {
-                val drawable = context.packageManager.getApplicationIcon(packageName)
-                val sizePx = 72
-                val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                drawable.setBounds(0, 0, sizePx, sizePx)
-                drawable.draw(canvas)
-                bmp.asImageBitmap()
-            }.getOrNull()
-        }
-        if (loaded != null) {
-            AppIconBitmapCache.put(packageName, loaded)
-        }
-        value = loaded
-    }
-    return bitmap
 }
 
 private fun openUsageAccessSettings(context: Context) {

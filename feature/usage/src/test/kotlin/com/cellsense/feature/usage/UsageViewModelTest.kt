@@ -101,6 +101,7 @@ class UsageViewModelTest {
             assertEquals(5, initial.apps.size)
             assertEquals(7, initial.totalAppsCount)
             assertEquals("com.example.app1", initial.apps.first().packageName)
+            assertEquals(today, initial.selectedEpochDay)
 
             viewModel.selectSortMode(UsageSortMode.BY_TIME)
             viewModel.toggleShowAllApps()
@@ -119,11 +120,13 @@ class UsageViewModelTest {
             testScheduler.advanceUntilIdle()
             assertEquals(1, viewModel.uiState.value.apps.size)
             assertEquals("com.example.yesterday", viewModel.uiState.value.apps.first().packageName)
+            assertEquals(yesterday, viewModel.uiState.value.selectedEpochDay)
 
             // Toggling period scope to 7 days shows all 8 combined apps
             viewModel.togglePeriodScope()
             testScheduler.advanceUntilIdle()
             assertEquals(UsagePeriodScope.SEVEN_DAYS, viewModel.uiState.value.periodScope)
+            assertEquals(null, viewModel.uiState.value.selectedEpochDay)
             assertEquals(8, viewModel.uiState.value.apps.size)
 
             collectJob.cancel()

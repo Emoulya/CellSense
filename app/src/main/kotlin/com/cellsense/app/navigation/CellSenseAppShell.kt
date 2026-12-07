@@ -82,6 +82,7 @@ import com.cellsense.feature.metrics.WattageRoute
 import com.cellsense.feature.sessions.DischargeRoute as FeatureDischargeRoute
 import com.cellsense.feature.sessions.HealthRoute as FeatureHealthRoute
 import com.cellsense.feature.settings.SettingsRoute as FeatureSettingsRoute
+import com.cellsense.feature.usage.AppUsageDetailRoute as FeatureAppUsageDetailRoute
 import com.cellsense.feature.usage.UsageRoute as FeatureUsageRoute
 import com.cellsense.core.ui.R as UiR
 
@@ -193,7 +194,21 @@ fun CellSenseAppShell(
                                 )
                             },
                             historyContent = { FeatureHistoryRoute() },
-                            usageContent = { FeatureUsageRoute(isVisible = isUsageVisible) },
+                            usageContent = {
+                                FeatureUsageRoute(
+                                    isVisible = isUsageVisible,
+                                    onOpenAppDetail = { row, epochDay ->
+                                        navigateTo(
+                                            AppUsageDetailRoute(
+                                                packageName = row.packageName,
+                                                initialEpochDay = epochDay,
+                                                appLabelHint = row.appLabel,
+                                                bucketKindName = row.bucketKind.name,
+                                            ),
+                                        )
+                                    },
+                                )
+                            },
                             settingsContent = { FeatureSettingsRoute() },
                         )
                     }
@@ -246,6 +261,21 @@ fun CellSenseAppShell(
             }
             entry<HealthRoute> {
                 FeatureHealthRoute(
+                    onBackClick = {
+                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                    },
+                )
+            }
+            entry<AppUsageDetailRoute> { key ->
+                val isDetailVisible by remember {
+                    derivedStateOf { backStack.lastOrNull() == key }
+                }
+                FeatureAppUsageDetailRoute(
+                    packageName = key.packageName,
+                    initialEpochDay = key.initialEpochDay,
+                    appLabelHint = key.appLabelHint,
+                    bucketKindName = key.bucketKindName,
+                    isVisible = isDetailVisible,
                     onBackClick = {
                         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                     },

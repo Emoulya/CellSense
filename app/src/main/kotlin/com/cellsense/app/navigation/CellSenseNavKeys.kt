@@ -40,3 +40,11 @@ data class DischargeRoute(
 
 @Serializable
 data object HealthRoute : CellSenseNavKey
+
+@Serializable
+data class AppUsageDetailRoute(
+    val packageName: String,
+    val initialEpochDay: Long? = null,
+    val appLabelHint: String = "",
+    val bucketKindName: String = "USER_APP",
+) : CellSenseNavKey
