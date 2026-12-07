@@ -80,6 +80,7 @@ class DefaultUsageRepository internal constructor(
     private val systemSummariesFlow = MutableStateFlow<Map<Long, SystemDailyUsageSummary>>(emptyMap())
 
     private val bufferMutex = Mutex()
+    private val dbMutex = Mutex()
     private val pendingDailyDeltas = HashMap<Long, PendingDailyDelta>()
     private val pendingAppDeltas = HashMap<Pair<Long, String>, PendingAppDelta>()
     private var lastFlushTimestampMs = 0L
@@ -388,49 +389,51 @@ class DefaultUsageRepository internal constructor(
         }
 
         withContext(ioDispatcher) {
-            val dailyEntities = dailySnapshot.map { (epochDay, delta) ->
-                val existing = usageDao.getDailyScreenUsage(epochDay)
-                    ?: DailyScreenUsageEntity(epochDay, 0L, 0L, 0.0)
-                val updatedScreenOn = if (existing.screenOnSource != ScreenOnSource.SERVICE_TICKS.code) {
-                    existing.screenOnMs
-                } else {
-                    existing.screenOnMs + delta.screenOnMs
+            dbMutex.withLock {
+                val dailyEntities = dailySnapshot.map { (epochDay, delta) ->
+                    val existing = usageDao.getDailyScreenUsage(epochDay)
+                        ?: DailyScreenUsageEntity(epochDay, 0L, 0L, 0.0)
+                    val updatedScreenOn = if (existing.screenOnSource != ScreenOnSource.SERVICE_TICKS.code) {
+                        existing.screenOnMs
+                    } else {
+                        existing.screenOnMs + delta.screenOnMs
+                    }
+                    existing.copy(
+                        screenOnMs = updatedScreenOn,
+                        screenOffMs = existing.screenOffMs + delta.screenOffMs,
+                        totalDrainMah = existing.totalDrainMah + delta.drainMah,
+                        monitoredMs = existing.monitoredMs + delta.monitoredMs,
+                    )
                 }
-                existing.copy(
-                    screenOnMs = updatedScreenOn,
-                    screenOffMs = existing.screenOffMs + delta.screenOffMs,
-                    totalDrainMah = existing.totalDrainMah + delta.drainMah,
-                    monitoredMs = existing.monitoredMs + delta.monitoredMs,
+
+                val existingAppsByDay = HashMap<Long, Map<String, AppDrainDailyEntity>>()
+                val daysToFetch = appSnapshot.keys.map { it.first }.distinct()
+                for (day in daysToFetch) {
+                    existingAppsByDay[day] = usageDao.getAppDrainForDay(day).associateBy { it.packageName }
+                }
+
+                val appEntities = appSnapshot.map { (key, delta) ->
+                    val (epochDay, pkg) = key
+                    val existing = existingAppsByDay[epochDay]?.get(pkg)
+                    AppDrainDailyEntity(
+                        epochDay = epochDay,
+                        packageName = pkg,
+                        appLabel = existing?.appLabel ?: delta.appLabel,
+                        foregroundMs = (existing?.foregroundMs ?: 0L) + delta.foregroundMs,
+                        measuredMah = (existing?.measuredMah ?: 0.0) + delta.measuredMah,
+                        isSystemOrBackground = delta.isSystemOrBackground,
+                        measuredForegroundMs = (existing?.measuredForegroundMs ?: 0L) + delta.measuredForegroundMs,
+                        launchCount = existing?.launchCount ?: 0,
+                        lastUsedMs = existing?.lastUsedMs,
+                        attributionVersion = CURRENT_ATTRIBUTION_VERSION,
+                    )
+                }
+
+                usageDao.applyUsageBatch(
+                    dailyEntries = dailyEntities,
+                    appEntries = appEntities,
                 )
             }
-
-            val existingAppsByDay = HashMap<Long, Map<String, AppDrainDailyEntity>>()
-            val daysToFetch = appSnapshot.keys.map { it.first }.distinct()
-            for (day in daysToFetch) {
-                existingAppsByDay[day] = usageDao.getAppDrainForDay(day).associateBy { it.packageName }
-            }
-
-            val appEntities = appSnapshot.map { (key, delta) ->
-                val (epochDay, pkg) = key
-                val existing = existingAppsByDay[epochDay]?.get(pkg)
-                AppDrainDailyEntity(
-                    epochDay = epochDay,
-                    packageName = pkg,
-                    appLabel = existing?.appLabel ?: delta.appLabel,
-                    foregroundMs = (existing?.foregroundMs ?: 0L) + delta.foregroundMs,
-                    measuredMah = (existing?.measuredMah ?: 0.0) + delta.measuredMah,
-                    isSystemOrBackground = delta.isSystemOrBackground,
-                    measuredForegroundMs = (existing?.measuredForegroundMs ?: 0L) + delta.measuredForegroundMs,
-                    launchCount = existing?.launchCount ?: 0,
-                    lastUsedMs = existing?.lastUsedMs,
-                    attributionVersion = CURRENT_ATTRIBUTION_VERSION,
-                )
-            }
-
-            usageDao.applyUsageBatch(
-                dailyEntries = dailyEntities,
-                appEntries = appEntities,
-            )
         }
     }
 
@@ -466,101 +469,103 @@ class DefaultUsageRepository internal constructor(
         withContext(ioDispatcher) {
             for ((day, summary) in summaries) {
                 if (summary.screenOnMs <= 0L && summary.apps.isEmpty()) continue
-                val existingDaily = usageDao.getDailyScreenUsage(day)
-                val existingApps = usageDao.getAppDrainForDay(day)
-                val byPkg = existingApps.associateBy { it.packageName }
+                dbMutex.withLock {
+                    val existingDaily = usageDao.getDailyScreenUsage(day)
+                    val existingApps = usageDao.getAppDrainForDay(day)
+                    val byPkg = existingApps.associateBy { it.packageName }
 
-                val screenSourceCode = if (day < todayEpochDay) {
-                    ScreenOnSource.FINALIZED_SYSTEM_EVENTS_CODE
-                } else {
-                    ScreenOnSource.SYSTEM_EVENTS.code
-                }
-                val dailyEntity = DailyScreenUsageEntity(
-                    epochDay = day,
-                    screenOnMs = summary.screenOnMs,
-                    screenOffMs = existingDaily?.screenOffMs ?: 0L,
-                    totalDrainMah = existingDaily?.totalDrainMah ?: 0.0,
-                    screenOnSource = screenSourceCode,
-                    monitoredMs = existingDaily?.monitoredMs ?: 0L,
-                )
-
-                val upserts = ArrayList<AppDrainDailyEntity>(summary.apps.size + 2)
-                val sysPkgSet = HashSet<String>(summary.apps.size * 2)
-
-                for (sysApp in summary.apps) {
-                    sysPkgSet += sysApp.packageName
-                    val prev = byPkg[sysApp.packageName]
-                    val keepMeasuredFg = if (prev != null && prev.attributionVersion >= CURRENT_ATTRIBUTION_VERSION) {
-                        prev.measuredForegroundMs
+                    val screenSourceCode = if (day < todayEpochDay) {
+                        ScreenOnSource.FINALIZED_SYSTEM_EVENTS_CODE
                     } else {
-                        0L
+                        ScreenOnSource.SYSTEM_EVENTS.code
                     }
-                    upserts += AppDrainDailyEntity(
+                    val dailyEntity = DailyScreenUsageEntity(
                         epochDay = day,
-                        packageName = sysApp.packageName,
-                        appLabel = sysApp.appLabel,
-                        foregroundMs = sysApp.foregroundMs,
-                        measuredMah = prev?.measuredMah ?: 0.0,
-                        isSystemOrBackground = false,
-                        measuredForegroundMs = keepMeasuredFg,
-                        launchCount = maxOf(prev?.launchCount ?: 0, sysApp.launchCount),
-                        lastUsedMs = maxNullable(prev?.lastUsedMs, sysApp.lastUsedMs),
-                        attributionVersion = CURRENT_ATTRIBUTION_VERSION,
+                        screenOnMs = summary.screenOnMs,
+                        screenOffMs = existingDaily?.screenOffMs ?: 0L,
+                        totalDrainMah = existingDaily?.totalDrainMah ?: 0.0,
+                        screenOnSource = screenSourceCode,
+                        monitoredMs = existingDaily?.monitoredMs ?: 0L,
                     )
-                }
 
-                val obsolete = ArrayList<String>()
-                var legacyFoldMah = 0.0
-                for ((pkg, prev) in byPkg) {
-                    if (pkg in sysPkgSet || pkg == SCREEN_OFF_STANDBY_PKG || pkg == SYSTEM_LAUNCHER_PKG) continue
-                    if (pkg == SYSTEM_BACKGROUND_PKG) {
-                        legacyFoldMah += prev.measuredMah
-                        obsolete += pkg
-                    } else if (prev.attributionVersion < CURRENT_ATTRIBUTION_VERSION || prev.isSystemOrBackground) {
-                        // Clean up stale v1 launcher/overlay rows without polluting user list.
-                        legacyFoldMah += prev.measuredMah
-                        obsolete += pkg
+                    val upserts = ArrayList<AppDrainDailyEntity>(summary.apps.size + 2)
+                    val sysPkgSet = HashSet<String>(summary.apps.size * 2)
+
+                    for (sysApp in summary.apps) {
+                        sysPkgSet += sysApp.packageName
+                        val prev = byPkg[sysApp.packageName]
+                        val keepMeasuredFg = if (prev != null && prev.attributionVersion >= CURRENT_ATTRIBUTION_VERSION) {
+                            prev.measuredForegroundMs
+                        } else {
+                            0L
+                        }
+                        upserts += AppDrainDailyEntity(
+                            epochDay = day,
+                            packageName = sysApp.packageName,
+                            appLabel = sysApp.appLabel,
+                            foregroundMs = sysApp.foregroundMs,
+                            measuredMah = prev?.measuredMah ?: 0.0,
+                            isSystemOrBackground = false,
+                            measuredForegroundMs = keepMeasuredFg,
+                            launchCount = maxOf(prev?.launchCount ?: 0, sysApp.launchCount),
+                            lastUsedMs = maxNullable(prev?.lastUsedMs, sysApp.lastUsedMs),
+                            attributionVersion = CURRENT_ATTRIBUTION_VERSION,
+                        )
                     }
-                }
 
-                val prevStandby = byPkg[SCREEN_OFF_STANDBY_PKG]
-                val standbyMah = (prevStandby?.measuredMah ?: 0.0) + legacyFoldMah
-                if (standbyMah > 0.0 || (existingDaily?.screenOffMs ?: 0L) > 0L) {
-                    upserts += AppDrainDailyEntity(
-                        epochDay = day,
-                        packageName = SCREEN_OFF_STANDBY_PKG,
-                        appLabel = SCREEN_OFF_STANDBY_LABEL,
-                        foregroundMs = 0L,
-                        measuredMah = standbyMah,
-                        isSystemOrBackground = true,
-                        measuredForegroundMs = 0L,
-                        attributionVersion = CURRENT_ATTRIBUTION_VERSION,
+                    val obsolete = ArrayList<String>()
+                    var legacyFoldMah = 0.0
+                    for ((pkg, prev) in byPkg) {
+                        if (pkg in sysPkgSet || pkg == SCREEN_OFF_STANDBY_PKG || pkg == SYSTEM_LAUNCHER_PKG) continue
+                        if (pkg == SYSTEM_BACKGROUND_PKG) {
+                            legacyFoldMah += prev.measuredMah
+                            obsolete += pkg
+                        } else if (prev.attributionVersion < CURRENT_ATTRIBUTION_VERSION || prev.isSystemOrBackground) {
+                            // Clean up stale v1 launcher/overlay rows without polluting user list.
+                            legacyFoldMah += prev.measuredMah
+                            obsolete += pkg
+                        }
+                    }
+
+                    val prevStandby = byPkg[SCREEN_OFF_STANDBY_PKG]
+                    val standbyMah = (prevStandby?.measuredMah ?: 0.0) + legacyFoldMah
+                    if (standbyMah > 0.0 || (existingDaily?.screenOffMs ?: 0L) > 0L) {
+                        upserts += AppDrainDailyEntity(
+                            epochDay = day,
+                            packageName = SCREEN_OFF_STANDBY_PKG,
+                            appLabel = SCREEN_OFF_STANDBY_LABEL,
+                            foregroundMs = 0L,
+                            measuredMah = standbyMah,
+                            isSystemOrBackground = true,
+                            measuredForegroundMs = 0L,
+                            attributionVersion = CURRENT_ATTRIBUTION_VERSION,
+                        )
+                    }
+
+                    val systemInteractiveMs = (summary.launcherScreenOnMs + summary.unattributedScreenOnMs)
+                        .takeIf { it > 0L }
+                        ?: (summary.screenOnMs - summary.apps.sumOf { it.foregroundMs }).coerceAtLeast(0L)
+                    val prevLauncher = byPkg[SYSTEM_LAUNCHER_PKG]
+                    val launcherMah = prevLauncher?.measuredMah ?: 0.0
+                    if (systemInteractiveMs > 0L || launcherMah > 0.0) {
+                        upserts += AppDrainDailyEntity(
+                            epochDay = day,
+                            packageName = SYSTEM_LAUNCHER_PKG,
+                            appLabel = SYSTEM_LAUNCHER_LABEL,
+                            foregroundMs = systemInteractiveMs,
+                            measuredMah = launcherMah,
+                            isSystemOrBackground = true,
+                            measuredForegroundMs = prevLauncher?.measuredForegroundMs ?: 0L,
+                            attributionVersion = CURRENT_ATTRIBUTION_VERSION,
+                        )
+                    }
+
+                    usageDao.reconcileDay(
+                        daily = dailyEntity,
+                        upserts = upserts,
+                        obsoletePackages = obsolete,
                     )
                 }
-
-                val systemInteractiveMs = (summary.launcherScreenOnMs + summary.unattributedScreenOnMs)
-                    .takeIf { it > 0L }
-                    ?: (summary.screenOnMs - summary.apps.sumOf { it.foregroundMs }).coerceAtLeast(0L)
-                val prevLauncher = byPkg[SYSTEM_LAUNCHER_PKG]
-                val launcherMah = prevLauncher?.measuredMah ?: 0.0
-                if (systemInteractiveMs > 0L || launcherMah > 0.0) {
-                    upserts += AppDrainDailyEntity(
-                        epochDay = day,
-                        packageName = SYSTEM_LAUNCHER_PKG,
-                        appLabel = SYSTEM_LAUNCHER_LABEL,
-                        foregroundMs = systemInteractiveMs,
-                        measuredMah = launcherMah,
-                        isSystemOrBackground = true,
-                        measuredForegroundMs = prevLauncher?.measuredForegroundMs ?: 0L,
-                        attributionVersion = CURRENT_ATTRIBUTION_VERSION,
-                    )
-                }
-
-                usageDao.reconcileDay(
-                    daily = dailyEntity,
-                    upserts = upserts,
-                    obsoletePackages = obsolete,
-                )
             }
         }
     }

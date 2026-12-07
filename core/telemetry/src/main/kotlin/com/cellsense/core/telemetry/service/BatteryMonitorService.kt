@@ -8,9 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import com.cellsense.core.common.di.ApplicationScope
 import com.cellsense.core.common.di.IoDispatcher
 import com.cellsense.core.datastore.PreferencesDataSource
 import com.cellsense.core.domain.repository.BatteryHardwareSource
@@ -19,16 +21,22 @@ import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.TemperatureUnit
+import com.cellsense.core.model.UserPreferences
 import com.cellsense.core.telemetry.R
 import com.cellsense.core.telemetry.engine.SessionStateMachine
 import com.cellsense.core.telemetry.engine.TelemetryWriteBuffer
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
@@ -44,6 +52,7 @@ class BatteryMonitorService : LifecycleService() {
     @Inject lateinit var writeBuffer: TelemetryWriteBuffer
     @Inject lateinit var uiActivityMonitor: UiActivityTracker
     @Inject @IoDispatcher lateinit var ioDispatcher: CoroutineDispatcher
+    @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
 
     private lateinit var notificationManager: NotificationManager
     private var lastNotificationUpdateMs = 0L
@@ -66,24 +75,37 @@ class BatteryMonitorService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        lifecycleScope.launch(ioDispatcher) {
-            writeBuffer.flush()
-            usageRepository.flushUsageBuffer()
+        applicationScope.launch(ioDispatcher) {
+            withContext(NonCancellable) {
+                runCatching { writeBuffer.flush() }
+                    .onFailure { Log.w(TAG, "Final telemetry buffer flush failed", it) }
+                runCatching { usageRepository.flushUsageBuffer() }
+                    .onFailure { Log.w(TAG, "Final usage buffer flush failed", it) }
+            }
         }
         super.onDestroy()
     }
 
     private fun startTelemetryCollection() {
         lifecycleScope.launch(ioDispatcher) {
-            val prefs = preferencesDataSource.userPreferences.first()
+            val prefs = try {
+                preferencesDataSource.userPreferences.first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to read initial user preferences", e)
+                UserPreferences()
+            }
             if (prefs.calibration.detectedDesignCapacityMah == null) {
-                hardwareSource.detectDesignCapacityMah()?.let { detected ->
-                    preferencesDataSource.setDetectedDesignCapacity(detected)
-                }
+                runCatching {
+                    hardwareSource.detectDesignCapacityMah()?.let { detected ->
+                        preferencesDataSource.setDetectedDesignCapacity(detected)
+                    }
+                }.onFailure { Log.w(TAG, "Design capacity detection failed", it) }
             }
 
-            val existingCharging = sessionRepository.getOngoingChargingSession()
-            val existingDischarge = sessionRepository.getOngoingDischargeSession()
+            val existingCharging = runCatching { sessionRepository.getOngoingChargingSession() }.getOrNull()
+            val existingDischarge = runCatching { sessionRepository.getOngoingDischargeSession() }.getOrNull()
             val stateMachine = SessionStateMachine(
                 initialChargingSession = existingCharging,
                 initialDischargeSession = existingDischarge,
@@ -110,79 +132,93 @@ class BatteryMonitorService : LifecycleService() {
                 sessionRepository.chargeHistoryEpoch,
             ) { snapshot, currentPrefs, historyEpoch ->
                 Triple(snapshot, currentPrefs, historyEpoch)
+            }.retryWhen { cause, _ ->
+                if (cause is CancellationException) {
+                    false
+                } else {
+                    Log.w(TAG, "Telemetry stream failed, retrying", cause)
+                    delay(5_000L)
+                    true
+                }
             }.collect { (snapshot, currentPrefs, historyEpoch) ->
-                if (observedHistoryEpoch == null) {
-                    observedHistoryEpoch = historyEpoch
-                } else if (historyEpoch != observedHistoryEpoch) {
-                    observedHistoryEpoch = historyEpoch
-                    stateMachine.clearOngoingChargingSession()
-                }
-                if (!currentPrefs.isBackgroundMonitorEnabled && !uiActivityMonitor.isUiActive.value) {
-                    writeBuffer.flush()
-                    usageRepository.flushUsageBuffer()
-                    stopSelf()
-                    return@collect
-                }
-
-                uiActivityMonitor.setScreenInteractive(snapshot.isScreenOn)
-                val transition = stateMachine.onSnapshot(snapshot, currentPrefs.calibration)
-                val forceFlush = lastSnapshot == null ||
-                    lastSnapshot?.isActivelyCharging != snapshot.isActivelyCharging ||
-                    lastSnapshot?.isScreenOn != snapshot.isScreenOn
-                lastSnapshot = snapshot
-
-                writeBuffer.append(snapshot, forceFlush = forceFlush)
-
-                transition.closedChargingSession?.let { sessionRepository.saveChargingSession(it) }
-                transition.closedDischargeSession?.let { sessionRepository.saveDischargeSession(it) }
-                transition.healthMeasurement?.let { sessionRepository.saveHealthMeasurement(it) }
-
-                val isNewSession = (transition.updatedChargingSession?.id == 0L) ||
-                    (transition.updatedDischargeSession?.id == 0L)
-                val shouldSaveOngoing = forceFlush ||
-                    isNewSession ||
-                    (snapshot.timestampMs - lastSessionSaveMs) >= 30_000L
-
-                if (shouldSaveOngoing) {
-                    lastSessionSaveMs = snapshot.timestampMs
-                    transition.updatedChargingSession?.let { session ->
-                        val savedId = sessionRepository.saveChargingSession(session)
-                        if (session.id == 0L && savedId > 0L) {
-                            stateMachine.attachChargingSessionId(savedId)
-                        }
+                try {
+                    if (observedHistoryEpoch == null) {
+                        observedHistoryEpoch = historyEpoch
+                    } else if (historyEpoch != observedHistoryEpoch) {
+                        observedHistoryEpoch = historyEpoch
+                        stateMachine.clearOngoingChargingSession()
                     }
-                    transition.updatedDischargeSession?.let { session ->
-                        val savedId = sessionRepository.saveDischargeSession(session)
-                        if (session.id == 0L && savedId > 0L) {
-                            stateMachine.attachDischargeSessionId(savedId)
-                        }
-                    }
-                }
-
-                if (transition.intervalDeltaMs > 0L) {
-                    val slices = foregroundAppSource.getForegroundSlices(
-                        startMs = transition.intervalStartMs,
-                        endMs = transition.intervalEndMs,
-                        isScreenOn = transition.wasScreenOn,
-                    ).map { slice ->
-                        slice.copy(isDrainMeasured = transition.isDrainMeasured)
-                    }
-                    usageRepository.recordUsageSlices(
-                        slices = slices,
-                        totalDrainMah = transition.intervalDrainMah,
-                        monitoredDeltaMs = transition.monitoredDeltaMs,
-                    )
-                    if (forceFlush) {
+                    if (!currentPrefs.isBackgroundMonitorEnabled && !uiActivityMonitor.isUiActive.value) {
+                        writeBuffer.flush()
                         usageRepository.flushUsageBuffer()
+                        stopSelf()
+                        return@collect
                     }
-                }
 
-                if (forceFlush || (snapshot.timestampMs - lastNotificationUpdateMs) >= 15_000L) {
-                    lastNotificationUpdateMs = snapshot.timestampMs
-                    notificationManager.notify(
-                        NOTIFICATION_ID,
-                        buildNotification(snapshot, currentPrefs.temperatureUnit),
-                    )
+                    uiActivityMonitor.setScreenInteractive(snapshot.isScreenOn)
+                    val transition = stateMachine.onSnapshot(snapshot, currentPrefs.calibration)
+                    val forceFlush = lastSnapshot == null ||
+                        lastSnapshot?.isActivelyCharging != snapshot.isActivelyCharging ||
+                        lastSnapshot?.isScreenOn != snapshot.isScreenOn
+                    lastSnapshot = snapshot
+
+                    writeBuffer.append(snapshot, forceFlush = forceFlush)
+
+                    transition.closedChargingSession?.let { sessionRepository.saveChargingSession(it) }
+                    transition.closedDischargeSession?.let { sessionRepository.saveDischargeSession(it) }
+                    transition.healthMeasurement?.let { sessionRepository.saveHealthMeasurement(it) }
+
+                    val isNewSession = (transition.updatedChargingSession?.id == 0L) ||
+                        (transition.updatedDischargeSession?.id == 0L)
+                    val shouldSaveOngoing = forceFlush ||
+                        isNewSession ||
+                        (snapshot.timestampMs - lastSessionSaveMs) >= 30_000L
+
+                    if (shouldSaveOngoing) {
+                        lastSessionSaveMs = snapshot.timestampMs
+                        transition.updatedChargingSession?.let { session ->
+                            val savedId = sessionRepository.saveChargingSession(session)
+                            if (session.id == 0L && savedId > 0L) {
+                                stateMachine.attachChargingSessionId(savedId)
+                            }
+                        }
+                        transition.updatedDischargeSession?.let { session ->
+                            val savedId = sessionRepository.saveDischargeSession(session)
+                            if (session.id == 0L && savedId > 0L) {
+                                stateMachine.attachDischargeSessionId(savedId)
+                            }
+                        }
+                    }
+
+                    if (transition.intervalDeltaMs > 0L) {
+                        val slices = foregroundAppSource.getForegroundSlices(
+                            startMs = transition.intervalStartMs,
+                            endMs = transition.intervalEndMs,
+                            isScreenOn = transition.wasScreenOn,
+                        ).map { slice ->
+                            slice.copy(isDrainMeasured = transition.isDrainMeasured)
+                        }
+                        usageRepository.recordUsageSlices(
+                            slices = slices,
+                            totalDrainMah = transition.intervalDrainMah,
+                            monitoredDeltaMs = transition.monitoredDeltaMs,
+                        )
+                        if (forceFlush) {
+                            usageRepository.flushUsageBuffer()
+                        }
+                    }
+
+                    if (forceFlush || (snapshot.timestampMs - lastNotificationUpdateMs) >= 15_000L) {
+                        lastNotificationUpdateMs = snapshot.timestampMs
+                        notificationManager.notify(
+                            NOTIFICATION_ID,
+                            buildNotification(snapshot, currentPrefs.temperatureUnit),
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Telemetry tick failed", e)
                 }
             }
         }
@@ -265,6 +301,7 @@ class BatteryMonitorService : LifecycleService() {
     }
 
     companion object {
+        private const val TAG = "BatteryMonitorService"
         private const val CHANNEL_ID = "cellsense_telemetry_channel"
         private const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "com.cellsense.core.telemetry.ACTION_STOP"

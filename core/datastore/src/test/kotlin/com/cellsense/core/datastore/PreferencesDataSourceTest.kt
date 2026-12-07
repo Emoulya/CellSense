@@ -15,6 +15,28 @@ class PreferencesDataSourceTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun `userPreferences recovers to defaults when DataStore file is corrupted and cycles seed is idempotent`() = runTest {
+        val corruptedFile = tempFolder.newFile("corrupted_prefs.preferences_pb")
+        corruptedFile.writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x7F, 0x11))
+
+        val dataStore = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+            corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {
+                androidx.datastore.preferences.core.emptyPreferences()
+            },
+            scope = backgroundScope,
+            produceFile = { corruptedFile },
+        )
+        val ds = PreferencesDataSource(dataStore)
+        val recovered = ds.userPreferences.first()
+        assertEquals(com.cellsense.core.model.AppLanguage.ENGLISH, recovered.language)
+
+        ds.seedAccumulatedChargedMahIfNeeded(3_000.0)
+        ds.seedAccumulatedChargedMahIfNeeded(9_999.0)
+        ds.addChargedMah(1_500.0)
+        assertEquals(4_500.0, ds.accumulatedChargedMah.first(), 0.01)
+    }
+
+    @Test
     fun `detectedDesignCapacityMah starts null and override takes precedence`() = runTest {
         val dataStore = PreferenceDataStoreFactory.create(
             scope = backgroundScope,

@@ -23,6 +23,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -66,21 +68,13 @@ class AndroidBatteryDataSource @Inject constructor(
             }
             context.registerReceiver(receiver, filter)
 
-            var currentInterval = 1_000L
-            val intervalJob = launch {
-                samplingIntervalMs.distinctUntilChanged().collect { interval ->
-                    currentInterval = interval.coerceIn(500L, 60_000L)
-                }
-            }
             val tickerJob = launch {
-                while (isActive) {
-                    delay(currentInterval)
+                createIntervalTickFlow(samplingIntervalMs).collect {
                     trySend(Unit)
                 }
             }
 
             awaitClose {
-                intervalJob.cancel()
                 tickerJob.cancel()
                 runCatching { context.unregisterReceiver(receiver) }
             }
@@ -227,5 +221,21 @@ class AndroidBatteryDataSource @Inject constructor(
 
     companion object {
         private const val MAX_SYSTEM_CHARGE_TIME_MS = 12 * 3_600_000L
+    }
+}
+
+internal fun createIntervalTickFlow(samplingIntervalMs: Flow<Long>): Flow<Unit> = channelFlow {
+    var isFirstInterval = true
+    samplingIntervalMs.distinctUntilChanged().collectLatest { interval ->
+        val period = interval.coerceIn(500L, 60_000L)
+        if (isFirstInterval) {
+            isFirstInterval = false
+        } else {
+            trySend(Unit)
+        }
+        while (isActive) {
+            delay(period)
+            trySend(Unit)
+        }
     }
 }

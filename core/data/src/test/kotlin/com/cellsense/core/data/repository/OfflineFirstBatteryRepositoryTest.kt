@@ -46,7 +46,7 @@ class OfflineFirstBatteryRepositoryTest {
     )
 
     @Test
-    fun `observeHistorySamples merges live ring buffer and preserves peak variance under LTTB`() = runTest {
+    fun `observeHistorySamples uses DB samples with LTTB variance preservation without re-emitting on 1s ring ticks`() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val now = System.currentTimeMillis()
         val liveFlow = MutableStateFlow(
@@ -95,8 +95,65 @@ class OfflineFirstBatteryRepositoryTest {
             awaitItem()
             repo.observeHistorySamples(HistoryRange.SEVEN_DAYS).test {
                 val samples = awaitItem()
-                assertTrue(samples.any { it.timestampMs == now })
                 assertTrue("LTTB should preserve anomalous 20% dip", samples.any { it.levelPercent == 20 })
+                // Emitting a new 1s live sample MUST NOT re-trigger 7-day History LTTB rebuild
+                liveFlow.value = liveFlow.value.copy(timestampMs = now + 1_000L)
+                expectNoEvents()
+                cancelAndIgnoreRemainingEvents()
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `observeSamples emits immediately on coarse 6h window and throttles 1s live ticks to 15s`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val now = System.currentTimeMillis()
+        val liveFlow = MutableStateFlow(
+            BatterySnapshot(
+                timestampMs = now,
+                levelPercent = 64,
+                voltageMv = 3_980,
+                rawCurrentUa = -650_000L,
+                normalizedCurrentUa = -650_000L,
+                powerMw = -2_587,
+                tempDeciC = 335,
+                chargeCounterUah = 3_100_000L,
+                energyCounterNwh = 0L,
+                status = ChargeStatus.DISCHARGING,
+                pluggedType = PluggedType.NONE,
+                healthCondition = ThermalCondition.GOOD,
+                technology = "Li-poly",
+                hardwareCycleCount = 100,
+                systemChargeTimeRemainingMs = null,
+                isScreenOn = true,
+            ),
+        )
+        val hardware = mockk<BatteryHardwareSource> {
+            every { observeLiveSnapshots(any()) } returns liveFlow
+        }
+        val dao = mockk<TelemetryDao> {
+            every { observeSamplesSince(any(), maxTier = 1) } returns flowOf(emptyList())
+        }
+        val repo = OfflineFirstBatteryRepository(
+            hardwareSource = hardware,
+            telemetryDao = dao,
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+            applicationScope = TestScope(dispatcher),
+        )
+
+        repo.liveSnapshot.test {
+            awaitItem()
+            repo.observeSamples(com.cellsense.core.model.TimeRange.SIX_HOURS).test {
+                val first = awaitItem()
+                assertTrue("First 6h window emission must arrive immediately", first.any { it.timestampMs == now })
+                liveFlow.value = liveFlow.value.copy(timestampMs = now + 1_000L)
+                testScheduler.advanceTimeBy(1_000L)
+                expectNoEvents()
+                testScheduler.advanceTimeBy(15_000L)
+                val second = awaitItem()
+                assertTrue("Latest throttled sample arrives after 15s", second.any { it.timestampMs == now + 1_000L })
                 cancelAndIgnoreRemainingEvents()
             }
             cancelAndIgnoreRemainingEvents()
