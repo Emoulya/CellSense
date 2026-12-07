@@ -69,6 +69,8 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.cellsense.core.designsystem.theme.CellSenseMotion
 import com.cellsense.core.designsystem.theme.CellSenseTheme
+import com.cellsense.core.model.AppLanguage
+import com.cellsense.core.model.ThemePreference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -100,6 +102,8 @@ internal enum class TopLevelTab(
 fun CellSenseAppShell(
     isCharging: Boolean,
     modifier: Modifier = Modifier,
+    onSelectLanguageOverride: ((AppLanguage) -> Unit)? = null,
+    onSelectThemeOverride: ((ThemePreference) -> Unit)? = null,
 ) {
     val backStack = rememberNavBackStack(HomeRoute)
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { TopLevelTab.entries.size })
@@ -209,7 +213,12 @@ fun CellSenseAppShell(
                                     },
                                 )
                             },
-                            settingsContent = { FeatureSettingsRoute() },
+                            settingsContent = {
+                                FeatureSettingsRoute(
+                                    onLanguageSelectedOverride = onSelectLanguageOverride,
+                                    onThemeSelectedOverride = onSelectThemeOverride,
+                                )
+                            },
                         )
                     }
                 }

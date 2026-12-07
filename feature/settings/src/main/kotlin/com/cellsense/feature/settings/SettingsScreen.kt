@@ -76,6 +76,8 @@ import com.cellsense.core.ui.R as UiR
 @Composable
 fun SettingsRoute(
     modifier: Modifier = Modifier,
+    onLanguageSelectedOverride: ((AppLanguage) -> Unit)? = null,
+    onThemeSelectedOverride: ((ThemePreference) -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -94,9 +96,9 @@ fun SettingsRoute(
     Box(modifier = modifier.fillMaxSize()) {
         SettingsScreen(
             state = state,
-            onSelectLanguage = viewModel::selectLanguage,
+            onSelectLanguage = onLanguageSelectedOverride ?: viewModel::selectLanguage,
             onSelectTemperatureUnit = viewModel::selectTemperatureUnit,
-            onSelectTheme = viewModel::selectTheme,
+            onSelectTheme = onThemeSelectedOverride ?: viewModel::selectTheme,
             onToggleBackgroundMonitor = viewModel::toggleBackgroundMonitor,
             onSetDesignCapacityOverride = viewModel::setDesignCapacityOverride,
             onSelectDualCellMultiplier = viewModel::selectDualCellMultiplier,
