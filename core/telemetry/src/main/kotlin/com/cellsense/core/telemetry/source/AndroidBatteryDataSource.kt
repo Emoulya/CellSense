@@ -46,8 +46,7 @@ class AndroidBatteryDataSource @Inject constructor(
     private val powerManager: PowerManager? =
         context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
-    private var lastChargeCounterUah: Long = -1L
-    private var lastChargeCounterTimeMs: Long = 0L
+    private val coulombReferenceTracker = CoulombReferenceTracker()
 
     override fun observeLiveSnapshots(samplingIntervalMs: Flow<Long>): Flow<BatterySnapshot> {
         val rawTickFlow: Flow<Unit> = callbackFlow {
@@ -99,7 +98,7 @@ class AndroidBatteryDataSource @Inject constructor(
 
     @SuppressLint("PrivateApi")
     override suspend fun detectDesignCapacityMah(): Int? = withContext(ioDispatcher) {
-        val fromProfile = runCatching {
+        runCatching {
             val clazz = Class.forName("com.android.internal.os.PowerProfile")
             val ctor = clazz.getConstructor(Context::class.java)
             val instance = ctor.newInstance(context)
@@ -107,16 +106,6 @@ class AndroidBatteryDataSource @Inject constructor(
             val value = (method.invoke(instance) as? Double)?.roundToInt()
             value?.takeIf { it in 500..20_000 }
         }.getOrNull()
-
-        if (fromProfile != null) return@withContext fromProfile
-
-        val snap = readCurrentSnapshot()
-        if (snap.chargeCounterUah > 0L && snap.levelPercent in 90..100) {
-            return@withContext ((snap.chargeCounterUah / 1_000.0) / (snap.levelPercent / 100.0))
-                .roundToInt()
-                .takeIf { it in 500..20_000 }
-        }
-        null
     }
 
     private fun captureSnapshot(calibration: DeviceCalibration): BatterySnapshot {
@@ -164,8 +153,13 @@ class AndroidBatteryDataSource @Inject constructor(
             ?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
             ?: 0L
 
-        val coulombRefUa = computeCoulombReferenceUa(chargeCounterUah, now)
         val status = mapStatus(statusInt)
+        val isActivelyCharging = status == ChargeStatus.CHARGING || status == ChargeStatus.FULL
+        val coulombRefUa = coulombReferenceTracker.updateAndGetReferenceUa(
+            chargeCounterUah = chargeCounterUah,
+            nowMs = now,
+            isActivelyCharging = isActivelyCharging,
+        )
         val isScreenOn = powerManager?.isInteractive ?: true
 
         val normalized = OemCurrentNormalizer.normalize(
@@ -203,19 +197,6 @@ class AndroidBatteryDataSource @Inject constructor(
             systemChargeTimeRemainingMs = systemChargeRemaining,
             isScreenOn = isScreenOn,
         )
-    }
-
-    private fun computeCoulombReferenceUa(chargeCounterUah: Long, nowMs: Long): Long? {
-        if (chargeCounterUah <= 0L) return null
-        val prevQ = lastChargeCounterUah
-        val prevT = lastChargeCounterTimeMs
-        lastChargeCounterUah = chargeCounterUah
-        lastChargeCounterTimeMs = nowMs
-        if (prevQ <= 0L || nowMs <= prevT) return null
-        val dtHours = (nowMs - prevT) / 3_600_000.0
-        if (dtHours < (10.0 / 3600.0)) return null
-        val dqUah = chargeCounterUah - prevQ
-        return if (dqUah != 0L) (dqUah / dtHours).toLong() else null
     }
 
     private fun mapStatus(status: Int): ChargeStatus = when (status) {

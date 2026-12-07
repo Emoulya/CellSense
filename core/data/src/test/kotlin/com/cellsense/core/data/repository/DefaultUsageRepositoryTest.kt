@@ -351,4 +351,84 @@ class DefaultUsageRepositoryTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `day reconciled before midnight is re-queried next day, finalized to code 2, and immune to live screenOn overwrites`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        var clockDay = 20_500L
+        val dailyStore = HashMap<Long, DailyScreenUsageEntity>()
+        val appStore = HashMap<Long, MutableList<AppDrainDailyEntity>>()
+        val queriedBatches = mutableListOf<List<Long>>()
+
+        val usageDao = mockk<UsageDao>(relaxed = true) {
+            coEvery { getDailyScreenUsage(any()) } answers { dailyStore[firstArg()] }
+            coEvery { getAppDrainForDay(any()) } answers { appStore[firstArg()].orEmpty() }
+            coEvery { reconcileDay(any(), any(), any()) } answers {
+                val daily = firstArg<DailyScreenUsageEntity>()
+                val upserts = secondArg<List<AppDrainDailyEntity>>()
+                dailyStore[daily.epochDay] = daily
+                appStore[daily.epochDay] = upserts.toMutableList()
+            }
+            coEvery { applyUsageBatch(any(), any()) } answers {
+                val dailyList = firstArg<List<DailyScreenUsageEntity>>()
+                val appList = secondArg<List<AppDrainDailyEntity>>()
+                dailyList.forEach { dailyStore[it.epochDay] = it }
+                appList.groupBy { it.epochDay }.forEach { (day, list) ->
+                    appStore[day] = list.toMutableList()
+                }
+            }
+        }
+        val sessionDao = mockk<SessionDao>(relaxed = true) {
+            every { observeDischargeSessionsSince(any()) } returns flowOf(emptyList())
+        }
+        val fgSource = mockk<ForegroundAppSource>(relaxed = true) {
+            every { hasUsageAccess() } returns true
+            coEvery { querySystemUsageForDays(any()) } answers {
+                val days = firstArg<List<Long>>()
+                queriedBatches += days
+                days.associateWith { d ->
+                    SystemDailyUsageSummary(
+                        epochDay = d,
+                        screenOnMs = if (clockDay == 20_500L) 3_600_000L else 7_200_000L,
+                        apps = listOf(SystemAppForegroundUsage("com.app", "App", if (clockDay == 20_500L) 3_600_000L else 7_200_000L)),
+                    )
+                }
+            }
+        }
+
+        val repo = DefaultUsageRepository(
+            usageDao = usageDao,
+            sessionDao = sessionDao,
+            foregroundAppSource = fgSource,
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+            epochDayProvider = { clockDay },
+        )
+
+        // 18:00 on day 20_500 -> stays open with screenOnSource = 1
+        repo.refreshSystemUsageSnapshot(days = 7)
+        assertEquals(ScreenOnSource.SYSTEM_EVENTS.code, dailyStore[20_500L]?.screenOnSource)
+        assertEquals(3_600_000L, dailyStore[20_500L]?.screenOnMs)
+
+        // Live flush on day 20_500 while screenOnSource = 1 must NOT add delta.screenOnMs onto 3_600_000L
+        repo.recordUsageSlices(
+            slices = listOf(ForegroundUsageSlice(20_500L, "com.app", "App", durationMs = 60_000L, isScreenOn = true, isDrainMeasured = true)),
+            totalDrainMah = 10.0,
+            monitoredDeltaMs = 60_000L,
+        )
+        repo.flushUsageBuffer()
+        assertEquals(3_600_000L, dailyStore[20_500L]?.screenOnMs)
+
+        // Clock advances past midnight to 20_501 -> day 20_500 MUST be re-queried and finalized to code 2
+        clockDay = 20_501L
+        repo.refreshSystemUsageSnapshot(days = 7)
+        assertTrue(queriedBatches.last().contains(20_500L))
+        assertEquals(ScreenOnSource.FINALIZED_SYSTEM_EVENTS_CODE, dailyStore[20_500L]?.screenOnSource)
+        assertEquals(7_200_000L, dailyStore[20_500L]?.screenOnMs)
+        assertEquals(ScreenOnSource.SYSTEM_EVENTS, ScreenOnSource.fromCode(ScreenOnSource.FINALIZED_SYSTEM_EVENTS_CODE))
+
+        // Second refresh on 20_501 skips finalized 20_500
+        repo.refreshSystemUsageSnapshot(days = 7)
+        assertFalse(queriedBatches.last().contains(20_500L))
+    }
 }

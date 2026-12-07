@@ -133,7 +133,7 @@ fun HealthScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = state.healthPercent.toString(),
+                        text = state.healthPercent?.toString() ?: "--",
                         style = CellSenseTheme.typography.readoutNumeral,
                         color = heroAccent,
                     )
@@ -154,12 +154,13 @@ fun HealthScreen(
         }
 
         // Honest Local Coulomb Provenance Banner
+        val bannerText = when {
+            state.needsDesignCapacitySetup -> stringResource(UiR.string.health_banner_missing_design_cap)
+            state.validSessionCount > 0 -> stringResource(UiR.string.health_banner_sessions, state.validSessionCount)
+            else -> stringResource(UiR.string.health_banner_initial)
+        }
         LabBannerCard(
-            text = if (state.validSessionCount > 0) {
-                stringResource(UiR.string.health_banner_sessions, state.validSessionCount)
-            } else {
-                stringResource(UiR.string.health_banner_initial)
-            },
+            text = bannerText,
             icon = Icons.Outlined.VerifiedUser,
             accentColor = heroAccent,
             isMultiline = true,
@@ -188,15 +189,24 @@ fun HealthScreen(
                         Text(
                             text = stringResource(
                                 UiR.string.health_capacity_ratio,
-                                TelemetryFormatters.formatCapacityMah(state.estimatedCapacityMah, includeUnit = false),
-                                TelemetryFormatters.formatCapacityMah(state.designCapacityMah, includeUnit = true),
+                                state.estimatedCapacityMah?.let {
+                                    TelemetryFormatters.formatCapacityMah(it, includeUnit = false)
+                                } ?: "--",
+                                state.designCapacityMah?.let {
+                                    TelemetryFormatters.formatCapacityMah(it, includeUnit = true)
+                                } ?: "-- mAh",
                             ),
                             style = CellSenseTheme.typography.labelStrong,
                             color = colors.onSurface,
                         )
                     }
-                    val capFraction = (state.estimatedCapacityMah.toFloat() / state.designCapacityMah.coerceAtLeast(1).toFloat())
-                        .coerceIn(0.05f, 1f)
+                    val estCap = state.estimatedCapacityMah
+                    val desCap = state.designCapacityMah
+                    val capFraction = if (estCap != null && desCap != null && desCap > 0) {
+                        (estCap.toFloat() / desCap.toFloat()).coerceIn(0.05f, 1f)
+                    } else {
+                        0f
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -204,24 +214,28 @@ fun HealthScreen(
                             .clip(CellSenseTheme.shapes.pill)
                             .background(colors.outline),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(capFraction)
-                                .fillMaxHeight()
-                                .clip(CellSenseTheme.shapes.pill)
-                                .background(heroAccent),
-                        )
+                        if (capFraction > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(capFraction)
+                                    .fillMaxHeight()
+                                    .clip(CellSenseTheme.shapes.pill)
+                                    .background(heroAccent),
+                            )
+                        }
                     }
                 }
                 LabOutlineDivider()
                 LabKeyValueRow(
                     label = stringResource(UiR.string.health_estimated_cap),
-                    value = TelemetryFormatters.formatCapacityMah(state.estimatedCapacityMah),
+                    value = state.estimatedCapacityMah?.let { TelemetryFormatters.formatCapacityMah(it) }
+                        ?: stringResource(UiR.string.not_available),
                 )
                 LabOutlineDivider()
                 LabKeyValueRow(
                     label = stringResource(UiR.string.health_design_cap),
-                    value = TelemetryFormatters.formatCapacityMah(state.designCapacityMah),
+                    value = state.designCapacityMah?.let { TelemetryFormatters.formatCapacityMah(it) }
+                        ?: stringResource(UiR.string.not_available),
                 )
                 LabOutlineDivider()
                 LabKeyValueRow(

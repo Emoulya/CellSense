@@ -26,6 +26,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -133,6 +134,49 @@ class SessionsViewModelTest {
             assertEquals(4_550, state.estimatedCapacityMah)
             assertEquals(6, state.validSessionCount)
             assertEquals(2, state.trendPoints.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `HealthViewModel exposes null healthPercent and calibration CTA when design capacity is unknown`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val sessionRepo = mockk<SessionRepository> {
+                every { observeHealthSummary() } returns flowOf(
+                    HealthSummary(
+                        estimatedCapacityMah = null,
+                        designCapacityMah = null,
+                        healthPercent = null,
+                        tier = BatteryHealthTier.CALIBRATING,
+                        chargeCycles = 0,
+                        measuredAtPct = 50,
+                        lastMeasuredTimeMs = null,
+                        validSessionCount = 0,
+                        reportedCondition = ThermalCondition.GOOD,
+                        historyTrend = emptyList(),
+                    ),
+                )
+            }
+            val settingsRepo = mockk<SettingsRepository> {
+                every { userPreferences } returns flowOf(UserPreferences())
+            }
+
+            val viewModel = HealthViewModel(
+                observeHealthSummary = ObserveHealthSummaryUseCase(sessionRepo),
+                observeUserPreferences = ObserveUserPreferencesUseCase(settingsRepo),
+                defaultDispatcher = testDispatcher,
+            )
+
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            testScheduler.advanceUntilIdle()
+            val state = viewModel.uiState.value
+            assertNull(state.healthPercent)
+            assertNull(state.designCapacityMah)
+            assertEquals(BatteryHealthTier.CALIBRATING, state.tier)
+            assertTrue(state.needsDesignCapacitySetup)
         } finally {
             Dispatchers.resetMain()
         }

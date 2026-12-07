@@ -96,7 +96,7 @@ class AppUsageDetailViewModel @AssistedInject constructor(
             todayEpochDay = todayEpochDay,
             hasPermission = permissionGranted,
             nowMs = nowMs,
-            designCapacityMah = prefs.calibration.effectiveDesignCapacityMah,
+            designCapacityMah = prefs.calibration.estimationCapacityMah,
             languageTag = prefs.language.tag,
         )
     }
@@ -359,12 +359,12 @@ class AppUsageDetailViewModel @AssistedInject constructor(
         val diffMs = (nowMs - lastUsedMs).coerceAtLeast(0L)
 
         return when {
-            usedDate == today && diffMs < 60_000L -> LastUsedDisplayUi(
+            diffMs < 60_000L && usedDate >= today.minusDays(1) -> LastUsedDisplayUi(
                 kind = LastUsedKind.JUST_NOW,
                 lastUsedMs = lastUsedMs,
                 clockText = clockStr,
             )
-            usedDate == today && diffMs < 3_600_000L -> LastUsedDisplayUi(
+            diffMs < 3_600_000L && usedDate >= today.minusDays(1) -> LastUsedDisplayUi(
                 kind = LastUsedKind.MINUTES_AGO,
                 lastUsedMs = lastUsedMs,
                 deltaUnits = (diffMs / 60_000L).toInt().coerceAtLeast(1),

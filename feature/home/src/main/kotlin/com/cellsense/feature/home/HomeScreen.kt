@@ -466,7 +466,7 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = "${state.healthPercent}%",
+                                    text = state.healthPercent?.let { "$it%" } ?: "--%",
                                     style = CellSenseTheme.typography.metricNumeral,
                                     color = colors.onSurface,
                                     maxLines = 1,
@@ -480,22 +480,31 @@ fun HomeScreen(
                                 )
                             }
 
-                            Text(
-                                text = stringResource(
+                            val healthSubtext = if (state.needsDesignCapacitySetup) {
+                                stringResource(UiR.string.home_health_set_design_cap)
+                            } else {
+                                stringResource(
                                     UiR.string.home_capacity_pair,
-                                    TelemetryFormatters.formatCapacityMah(state.estimatedCapMah, includeUnit = false),
-                                    TelemetryFormatters.formatCapacityMah(state.designCapMah, includeUnit = true),
-                                ),
+                                    state.estimatedCapMah?.let {
+                                        TelemetryFormatters.formatCapacityMah(it, includeUnit = false)
+                                    } ?: "--",
+                                    state.designCapMah?.let {
+                                        TelemetryFormatters.formatCapacityMah(it, includeUnit = true)
+                                    } ?: "-- mAh",
+                                )
+                            }
+                            Text(
+                                text = healthSubtext,
                                 style = CellSenseTheme.typography.label,
                                 color = colors.onSurfaceMuted,
-                                maxLines = 1,
+                                maxLines = if (state.needsDesignCapacitySetup) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
 
                         Column {
                             Spacer(modifier = Modifier.height(12.dp))
-                            val fraction = (state.healthPercent / 100f).coerceIn(0.05f, 1f)
+                            val fraction = state.healthPercent?.let { (it / 100f).coerceIn(0.05f, 1f) } ?: 0f
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -503,13 +512,15 @@ fun HomeScreen(
                                     .clip(CellSenseTheme.shapes.pill)
                                     .background(colors.outline),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(fraction)
-                                        .fillMaxHeight()
-                                        .clip(CellSenseTheme.shapes.pill)
-                                        .background(colors.positive),
-                                )
+                                if (fraction > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction)
+                                            .fillMaxHeight()
+                                            .clip(CellSenseTheme.shapes.pill)
+                                            .background(colors.positive),
+                                    )
+                                }
                             }
                         }
                     }

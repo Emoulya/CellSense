@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.cellsense.core.database.entity.TelemetrySampleEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -53,6 +54,19 @@ interface TelemetryDao {
 
     @Query("DELETE FROM telemetry_samples WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
+
+    @Transaction
+    suspend fun replaceSamples(
+        newRows: List<TelemetrySampleEntity>,
+        oldIds: List<Long>,
+    ) {
+        if (newRows.isNotEmpty()) {
+            insertSamples(newRows)
+        }
+        oldIds.chunked(900).forEach { chunk ->
+            deleteByIds(chunk)
+        }
+    }
 
     @Query("DELETE FROM telemetry_samples WHERE timestampMs < :olderThanMs")
     suspend fun deleteOlderThan(olderThanMs: Long)

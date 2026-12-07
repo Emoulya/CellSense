@@ -51,6 +51,7 @@
     <string name="home_session_details">Detail sesi</string>
     <string name="home_battery_health">Kesehatan baterai</string>
     <string name="home_capacity_pair">%1$s / %2$s</string>
+    <string name="home_health_set_design_cap">Atur kapasitas desain di Pengaturan</string>
     <string name="home_charging_power_by_level">Daya pengisian per level</string>
     <string name="home_discharge_power_by_level">Daya pengosongan per level</string>
     <string name="home_charging_profile">Profil pengisian</string>
@@ -143,6 +144,7 @@
     <string name="health_calibrating">Mengkalibrasi</string>
     <string name="health_banner_sessions">Estimasi Coulomb-counter lokal dari %1$d sesi pengisian valid di perangkat ini</string>
     <string name="health_banner_initial">Estimasi awal dari charge counter fuel gauge; selesaikan siklus pengisian penuh untuk presisi lebih tinggi</string>
+    <string name="health_banner_missing_design_cap">Kapasitas desain tidak terdeteksi otomatis. Atur kapasitas desain baterai di Pengaturan untuk menghitung kesehatan baterai.</string>
     <string name="health_capacity_bar_label">Kapasitas efektif</string>
     <string name="health_capacity_ratio">%1$s dari %2$s</string>
     <string name="health_estimated_cap">Kapasitas terestimasi</string>
@@ -335,6 +337,8 @@
     <string name="settings_dual_cell_1x">1x</string>
     <string name="settings_dual_cell_2x">2x</string>
     <string name="settings_design_capacity_auto">Otomatis (%1$d mAh)</string>
+    <string name="settings_design_capacity_unknown">Belum terdeteksi · Ketuk untuk atur</string>
+    <string name="settings_design_capacity_hint">mis. 5000</string>
     <string name="action_save">Simpan</string>
     <string name="action_cancel">Batal</string>
     <string name="action_reset_auto">Reset Otomatis</string>

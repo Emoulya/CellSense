@@ -71,9 +71,25 @@ class DefaultSessionRepository @Inject constructor(
         preferencesDataSource.userPreferences,
         telemetryRepository.liveSnapshot,
     ) { measurementEntities, chargingEntities, prefs, snapshot ->
-        val measurements = measurementEntities.map { it.toDomain() }
-        val designCap = prefs.calibration.effectiveDesignCapacityMah
-        val (estCap, healthPct) = CoulombHealthCalculator.aggregateHealth(
+        val rawMeasurements = measurementEntities.map { it.toDomain() }
+        val designCap = prefs.calibration.resolvedDesignCapacityMah
+        val measurements = if (designCap != null) {
+            rawMeasurements.map { m ->
+                if (m.designCapMah <= 0) {
+                    m.copy(
+                        designCapMah = designCap,
+                        healthPercent = ((m.measuredCapMah.toDouble() / designCap) * 100.0)
+                            .roundToInt()
+                            .coerceIn(1, 110),
+                    )
+                } else {
+                    m
+                }
+            }
+        } else {
+            rawMeasurements
+        }
+        val aggregation = CoulombHealthCalculator.aggregateHealth(
             measurements = measurements,
             designCapacityMah = designCap,
             instantChargeCounterUah = snapshot.chargeCounterUah,
@@ -82,17 +98,21 @@ class DefaultSessionRepository @Inject constructor(
 
         val validCount = measurements.count { it.deltaSocPct >= CoulombHealthCalculator.MIN_VALID_DELTA_SOC }
         val lastMeasurement = measurements.lastOrNull()
-        val localAccumulatedCycles = (chargingEntities.sumOf {
-            maxOf(it.integratedMah, (it.endChargeCounterUah - it.startChargeCounterUah).coerceAtLeast(0L) / 1_000.0)
-        } / designCap.coerceAtLeast(1)).roundToInt()
+        val localAccumulatedCycles = if (designCap != null && designCap > 0) {
+            (chargingEntities.sumOf {
+                maxOf(it.integratedMah, (it.endChargeCounterUah - it.startChargeCounterUah).coerceAtLeast(0L) / 1_000.0)
+            } / designCap).roundToInt()
+        } else {
+            0
+        }
 
         val cycleCount = snapshot.hardwareCycleCount?.takeIf { it >= 0 } ?: localAccumulatedCycles
 
         HealthSummary(
-            estimatedCapacityMah = estCap,
+            estimatedCapacityMah = aggregation.estimatedCapacityMah,
             designCapacityMah = designCap,
-            healthPercent = healthPct,
-            tier = CoulombHealthCalculator.classifyHealthTier(healthPct, validCount),
+            healthPercent = aggregation.healthPercent,
+            tier = CoulombHealthCalculator.classifyHealthTier(aggregation.healthPercent, validCount),
             chargeCycles = cycleCount,
             measuredAtPct = lastMeasurement?.measuredAtPct ?: snapshot.levelPercent,
             lastMeasuredTimeMs = lastMeasurement?.timestampMs,

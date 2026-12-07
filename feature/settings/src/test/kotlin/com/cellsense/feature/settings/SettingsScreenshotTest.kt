@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
+import com.cellsense.core.model.DeviceCalibration
 import com.cellsense.core.model.UserPreferences
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -28,7 +29,10 @@ class SettingsScreenshotTest {
         composeRule.setContent {
             CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
                 SettingsScreen(
-                    state = SettingsUiState(preferences = UserPreferences(), chargeSessionCount = 6),
+                    state = SettingsUiState(
+                        preferences = UserPreferences(calibration = DeviceCalibration(detectedDesignCapacityMah = 5_000)),
+                        chargeSessionCount = 6,
+                    ),
                     onSelectLanguage = {},
                     onSelectTemperatureUnit = {},
                     onSelectTheme = {},
@@ -49,7 +53,10 @@ class SettingsScreenshotTest {
         composeRule.setContent {
             CellSenseTheme(themeMode = CellSenseThemeMode.LIGHT, reducedMotionOverride = true) {
                 SettingsScreen(
-                    state = SettingsUiState(preferences = UserPreferences(), chargeSessionCount = 6),
+                    state = SettingsUiState(
+                        preferences = UserPreferences(calibration = DeviceCalibration(detectedDesignCapacityMah = 5_000)),
+                        chargeSessionCount = 6,
+                    ),
                     onSelectLanguage = {},
                     onSelectTemperatureUnit = {},
                     onSelectTheme = {},

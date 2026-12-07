@@ -51,6 +51,7 @@
     <string name="home_session_details">Session details</string>
     <string name="home_battery_health">Battery health</string>
     <string name="home_capacity_pair">%1$s / %2$s</string>
+    <string name="home_health_set_design_cap">Set design capacity in Settings</string>
     <string name="home_charging_power_by_level">Charging power by level</string>
     <string name="home_discharge_power_by_level">Discharge power by level</string>
     <string name="home_charging_profile">Charging profile</string>
@@ -143,6 +144,7 @@
     <string name="health_calibrating">Calibrating</string>
     <string name="health_banner_sessions">Coulomb-counter estimate from %1$d valid sessions on this device</string>
     <string name="health_banner_initial">Baseline estimate from fuel-gauge charge counter; complete a full cycle for higher precision</string>
+    <string name="health_banner_missing_design_cap">Design capacity was not detected automatically. Set your battery design capacity in Settings to calculate battery health.</string>
     <string name="health_capacity_bar_label">Effective capacity</string>
     <string name="health_capacity_ratio">%1$s / %2$s</string>
     <string name="health_estimated_cap">Estimated capacity</string>
@@ -335,6 +337,8 @@
     <string name="settings_dual_cell_1x">1x</string>
     <string name="settings_dual_cell_2x">2x</string>
     <string name="settings_design_capacity_auto">Auto (%1$d mAh)</string>
+    <string name="settings_design_capacity_unknown">Not detected · Tap to set</string>
+    <string name="settings_design_capacity_hint">e.g. 5000</string>
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_reset_auto">Reset to Auto</string>

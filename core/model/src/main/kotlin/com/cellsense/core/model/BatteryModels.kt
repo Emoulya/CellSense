@@ -59,13 +59,22 @@ enum class DischargeStage {
 
 data class DeviceCalibration(
     val designCapacityOverrideMah: Int? = null,
-    val detectedDesignCapacityMah: Int = 5000,
+    val detectedDesignCapacityMah: Int? = null,
     val dualCellMultiplier: Int = 1,
     val currentScaleMode: CurrentScaleMode = CurrentScaleMode.AUTO,
     val currentPolarityMode: CurrentPolarityMode = CurrentPolarityMode.AUTO,
 ) {
-    val effectiveDesignCapacityMah: Int
-        get() = (designCapacityOverrideMah ?: detectedDesignCapacityMah).coerceIn(500, 20_000)
+    /** Canonical user-configured or hardware-detected design capacity, or null if undetected. */
+    val resolvedDesignCapacityMah: Int?
+        get() = (designCapacityOverrideMah ?: detectedDesignCapacityMah)?.coerceIn(500, 20_000)
+
+    /** Internal capacity baseline used strictly for estimation/sanity bounds, never displayed as health. */
+    val estimationCapacityMah: Int
+        get() = resolvedDesignCapacityMah ?: INTERNAL_ESTIMATION_CAPACITY_MAH
+
+    companion object {
+        const val INTERNAL_ESTIMATION_CAPACITY_MAH = 5_000
+    }
 }
 
 data class UserPreferences(
@@ -172,9 +181,9 @@ data class HealthMeasurement(
 )
 
 data class HealthSummary(
-    val estimatedCapacityMah: Int,
-    val designCapacityMah: Int,
-    val healthPercent: Int,
+    val estimatedCapacityMah: Int?,
+    val designCapacityMah: Int?,
+    val healthPercent: Int?,
     val tier: BatteryHealthTier,
     val chargeCycles: Int,
     val measuredAtPct: Int,
@@ -196,7 +205,12 @@ enum class ScreenOnSource(val code: Int) {
     ;
 
     companion object {
-        fun fromCode(code: Int): ScreenOnSource = entries.firstOrNull { it.code == code } ?: SERVICE_TICKS
+        const val FINALIZED_SYSTEM_EVENTS_CODE = 2
+
+        fun fromCode(code: Int): ScreenOnSource = when (code) {
+            SYSTEM_EVENTS.code, FINALIZED_SYSTEM_EVENTS_CODE -> SYSTEM_EVENTS
+            else -> SERVICE_TICKS
+        }
     }
 }
 

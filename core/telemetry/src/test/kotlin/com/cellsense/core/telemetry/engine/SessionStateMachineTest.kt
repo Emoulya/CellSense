@@ -2,7 +2,9 @@ package com.cellsense.core.telemetry.engine
 
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
+import com.cellsense.core.model.ChargingSession
 import com.cellsense.core.model.DeviceCalibration
+import com.cellsense.core.model.DischargeSession
 import com.cellsense.core.model.PluggedType
 import com.cellsense.core.model.ThermalCondition
 import org.junit.Assert.assertEquals
@@ -168,6 +170,88 @@ class SessionStateMachineTest {
         assertEquals(1_800_000L, wakeStep.intervalDeltaMs)
         assertEquals(1_800_000L, wakeStep.monitoredDeltaMs)
         assertEquals(50.0, wakeStep.intervalDrainMah, 0.01)
+    }
+
+    @Test
+    fun `stale ongoing discharge session older than 12h is closed with original endTimeMs on restart`() {
+        val oldEndMs = 1_000L
+        val restartMs = oldEndMs + 48 * 3_600_000L // 2 days later
+        val staleDischarge = DischargeSession(
+            id = 5L,
+            startTimeMs = 500L,
+            endTimeMs = oldEndMs,
+            startLevelPct = 80,
+            endLevelPct = 40,
+            usedMah = 1_900.0,
+            avgTempC = 32.0,
+            maxTempC = 35.0,
+            screenOnDurationMs = 7_200_000L,
+            screenOnUsedMah = 1_400.0,
+            screenOnDropPct = 30,
+            screenOffDurationMs = 10_000_000L,
+            screenOffUsedMah = 500.0,
+            screenOffDropPct = 10,
+            isOngoing = true,
+        )
+        val sm = SessionStateMachine(initialDischargeSession = staleDischarge)
+
+        val firstTick = sm.onSnapshot(
+            snapshot(restartMs, 65, -400_000L, -1_500, 3_000_000L, ChargeStatus.DISCHARGING, isScreenOn = true),
+            calibration,
+        )
+
+        val closed = firstTick.closedDischargeSession
+        assertNotNull(closed)
+        assertEquals(5L, closed!!.id)
+        assertEquals(oldEndMs, closed.endTimeMs)
+        assertFalse(closed.isOngoing)
+
+        val fresh = firstTick.updatedDischargeSession
+        assertNotNull(fresh)
+        assertEquals(0L, fresh!!.id)
+        assertEquals(restartMs, fresh.startTimeMs)
+        assertEquals(65, fresh.startLevelPct)
+    }
+
+    @Test
+    fun `stale ongoing charging session older than 12h keeps original endTimeMs when service restarts`() {
+        val oldEndMs = 2_000L
+        val restartMs = oldEndMs + 24 * 3_600_000L
+        val staleCharge = ChargingSession(
+            id = 9L,
+            startTimeMs = 1_000L,
+            endTimeMs = oldEndMs,
+            startLevelPct = 30,
+            endLevelPct = 85,
+            startChargeCounterUah = 1_500_000L,
+            endChargeCounterUah = 4_000_000L,
+            integratedMah = 2_500.0,
+            avgPowerWatts = 15.0,
+            peakPowerWatts = 18.0,
+            peakPowerLevelPct = 40,
+            maxTempC = 36.0,
+            peakTempLevelPct = 45,
+            pluggedType = PluggedType.AC,
+            isValidForHealth = true,
+            isOngoing = true,
+        )
+        val sm = SessionStateMachine(initialChargingSession = staleCharge)
+
+        val firstTick = sm.onSnapshot(
+            snapshot(restartMs, 50, 2_000_000L, 8_000, 2_500_000L, ChargeStatus.CHARGING, isScreenOn = true),
+            calibration,
+        )
+
+        val closed = firstTick.closedChargingSession
+        assertNotNull(closed)
+        assertEquals(9L, closed!!.id)
+        assertEquals(oldEndMs, closed.endTimeMs)
+        assertFalse(closed.isOngoing)
+
+        val fresh = firstTick.updatedChargingSession
+        assertNotNull(fresh)
+        assertEquals(0L, fresh!!.id)
+        assertEquals(restartMs, fresh.startTimeMs)
     }
 
     private fun snapshot(

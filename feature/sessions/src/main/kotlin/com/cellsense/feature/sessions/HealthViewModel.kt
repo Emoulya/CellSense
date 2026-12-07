@@ -29,10 +29,11 @@ import kotlin.math.floor
 
 @Immutable
 data class HealthUiState(
-    val healthPercent: Int = 100,
+    val healthPercent: Int? = null,
     val tier: BatteryHealthTier = BatteryHealthTier.CALIBRATING,
-    val estimatedCapacityMah: Int = 5_000,
-    val designCapacityMah: Int = 5_000,
+    val estimatedCapacityMah: Int? = null,
+    val designCapacityMah: Int? = null,
+    val needsDesignCapacitySetup: Boolean = false,
     val chargeCycles: Int = 0,
     val measuredAtPct: Int = 100,
     val lastMeasuredLabel: String? = null,
@@ -102,6 +103,7 @@ class HealthViewModel @Inject constructor(
                 tier = summary.tier,
                 estimatedCapacityMah = summary.estimatedCapacityMah,
                 designCapacityMah = summary.designCapacityMah,
+                needsDesignCapacitySetup = summary.designCapacityMah == null,
                 chargeCycles = summary.chargeCycles,
                 measuredAtPct = summary.measuredAtPct,
                 lastMeasuredLabel = lastLabel,
