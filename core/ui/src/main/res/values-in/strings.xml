@@ -230,6 +230,7 @@
     <string name="usage_no_apps">Konsumsi aplikasi foreground terkumpul saat Anda menggunakan perangkat</string>
     <string name="cd_open_app_detail">Buka detail penggunaan untuk %1$s</string>
     <string name="cd_back_usage">Kembali ke Penggunaan</string>
+    <string name="cd_loading">Memuat</string>
 
     <!-- Detail Penggunaan Aplikasi -->
     <string name="app_detail_title">Penggunaan aplikasi</string>

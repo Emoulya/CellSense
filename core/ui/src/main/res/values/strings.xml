@@ -230,6 +230,7 @@
     <string name="usage_no_apps">Foreground app drain accumulates as you use your device</string>
     <string name="cd_open_app_detail">Open usage details for %1$s</string>
     <string name="cd_back_usage">Back to Usage</string>
+    <string name="cd_loading">Loading</string>
 
     <!-- App Usage Detail -->
     <string name="app_detail_title">App usage</string>
