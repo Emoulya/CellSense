@@ -144,6 +144,7 @@
     <string name="health_calibrating">Calibrating</string>
     <string name="health_banner_sessions">Coulomb-counter estimate from %1$d valid sessions on this device</string>
     <string name="health_banner_initial">Baseline estimate from fuel-gauge charge counter; complete a full cycle for higher precision</string>
+    <string name="health_banner_calibrating">Waiting for a 20%+ charge session (or battery above 30%) to measure fuel-gauge capacity</string>
     <string name="health_banner_missing_design_cap">Design capacity was not detected automatically. Set your battery design capacity in Settings to calculate battery health.</string>
     <string name="health_capacity_bar_label">Effective capacity</string>
     <string name="health_capacity_ratio">%1$s / %2$s</string>

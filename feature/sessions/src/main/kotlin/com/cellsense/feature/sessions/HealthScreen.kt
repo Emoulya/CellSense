@@ -155,7 +155,8 @@ fun HealthScreen(
         val bannerText = when {
             state.needsDesignCapacitySetup -> stringResource(UiR.string.health_banner_missing_design_cap)
             state.validSessionCount > 0 -> stringResource(UiR.string.health_banner_sessions, state.validSessionCount)
-            else -> stringResource(UiR.string.health_banner_initial)
+            state.healthPercent != null -> stringResource(UiR.string.health_banner_initial)
+            else -> stringResource(UiR.string.health_banner_calibrating)
         }
         LabBannerCard(
             text = bannerText,

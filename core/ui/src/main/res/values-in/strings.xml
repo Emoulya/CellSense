@@ -144,6 +144,7 @@
     <string name="health_calibrating">Mengkalibrasi</string>
     <string name="health_banner_sessions">Estimasi Coulomb-counter lokal dari %1$d sesi pengisian valid di perangkat ini</string>
     <string name="health_banner_initial">Estimasi awal dari charge counter fuel gauge; selesaikan siklus pengisian penuh untuk presisi lebih tinggi</string>
+    <string name="health_banner_calibrating">Menunggu sesi pengisian minimal 20% (atau baterai di atas 30%) untuk mengukur kapasitas fuel gauge</string>
     <string name="health_banner_missing_design_cap">Kapasitas desain tidak terdeteksi otomatis. Atur kapasitas desain baterai di Pengaturan untuk menghitung kesehatan baterai.</string>
     <string name="health_capacity_bar_label">Kapasitas efektif</string>
     <string name="health_capacity_ratio">%1$s dari %2$s</string>
