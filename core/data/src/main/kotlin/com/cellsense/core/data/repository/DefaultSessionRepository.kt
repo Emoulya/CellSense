@@ -222,6 +222,9 @@ class DefaultSessionRepository @Inject constructor(
     }
 
     override suspend fun saveHealthMeasurement(measurement: HealthMeasurement): Long = withContext(ioDispatcher) {
+        if (measurement.sessionId > 0L && sessionDao.countHealthMeasurementsForSession(measurement.sessionId) > 0) {
+            return@withContext 0L
+        }
         sessionDao.insertHealthMeasurement(measurement.toEntity())
     }
 }
