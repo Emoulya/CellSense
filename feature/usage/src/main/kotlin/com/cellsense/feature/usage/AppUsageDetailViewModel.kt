@@ -96,7 +96,7 @@ class AppUsageDetailViewModel @AssistedInject constructor(
             todayEpochDay = todayEpochDay,
             hasPermission = permissionGranted,
             nowMs = nowMs,
-            designCapacityMah = prefs.calibration.estimationCapacityMah,
+            designCapacityMah = prefs.calibration.resolvedDesignCapacityMah,
             languageTag = prefs.language.tag,
         )
     }
@@ -155,7 +155,7 @@ class AppUsageDetailViewModel @AssistedInject constructor(
         todayEpochDay: Long,
         hasPermission: Boolean,
         nowMs: Long,
-        designCapacityMah: Int,
+        designCapacityMah: Int?,
         languageTag: String,
     ): AppUsageDetailUiState {
         val locale = Locale.forLanguageTag(languageTag)
@@ -409,11 +409,10 @@ class AppUsageDetailViewModel @AssistedInject constructor(
         measuredFgMs: Long,
         screenOffMs: Long,
         sevenDayScreenOffMs: Long,
-        designCapacityMah: Int,
+        designCapacityMah: Int?,
         deviceAvgMaRaw: Double?,
     ): DrainEvaluation {
         val deviceAvgMa = deviceAvgMaRaw?.roundToInt()?.takeIf { it > 0 }
-        val effectiveCap = designCapacityMah.toDouble().coerceAtLeast(500.0)
 
         if (activeUsage?.isOutlier == true) {
             return DrainEvaluation(
@@ -441,12 +440,11 @@ class AppUsageDetailViewModel @AssistedInject constructor(
                 )
             }
             val rateMa = targetMah / (targetOffMs / 3_600_000.0)
-            val pctPerHr = (rateMa / effectiveCap) * 100.0
             val roundedMa = rateMa.roundToInt()
             val (tier, deltaPct) = classifyTier(roundedMa, deviceAvgMa)
             return DrainEvaluation(
                 rateMa = roundedMa,
-                pctPerHrFormatted = String.format(Locale.US, "%.1f", pctPerHr),
+                pctPerHrFormatted = formatPctPerHr(rateMa, designCapacityMah),
                 status = if (isFallback) AppDrainRateStatus.SEVEN_DAY_FALLBACK else AppDrainRateStatus.STANDBY_MEASURED,
                 tier = tier,
                 measuredWindowMs = targetOffMs,
@@ -492,18 +490,25 @@ class AppUsageDetailViewModel @AssistedInject constructor(
                 deviceAvgMa = deviceAvgMa,
             )
         }
-        val pctPerHr = (rateMa / effectiveCap) * 100.0
         val roundedMa = rateMa.roundToInt()
         val (tier, deltaPct) = classifyTier(roundedMa, deviceAvgMa)
         return DrainEvaluation(
             rateMa = roundedMa,
-            pctPerHrFormatted = String.format(Locale.US, "%.1f", pctPerHr),
+            pctPerHrFormatted = formatPctPerHr(rateMa, designCapacityMah),
             status = status,
             tier = tier,
             measuredWindowMs = targetMs,
             deviceAvgMa = deviceAvgMa,
             deltaVsDevicePct = deltaPct,
         )
+    }
+
+    private fun formatPctPerHr(
+        rateMa: Double,
+        designCapacityMah: Int?,
+    ): String? {
+        val cap = designCapacityMah?.takeIf { it > 0 } ?: return null
+        return String.format(Locale.US, "%.1f", (rateMa / cap.toDouble()) * 100.0)
     }
 
     private fun classifyTier(rateMa: Int, deviceAvgMa: Int?): Pair<AppDrainTier, Int?> {

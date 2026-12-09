@@ -10,12 +10,6 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
 @Immutable
-data class HistoryPointMeta(
-    val timeLabel: String,
-    val valueLabel: String,
-)
-
-@Immutable
 data class HistoryChargingSessionUi(
     val id: Long,
     val dateLabel: String,
@@ -39,7 +33,6 @@ data class HistoryUiState(
     val metric: HistoryMetric = HistoryMetric.LEVEL,
     val tempUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     val points: ImmutableList<ChartPoint> = persistentListOf(),
-    val pointMetas: ImmutableList<HistoryPointMeta> = persistentListOf(),
     val chargingBands: ImmutableList<ChargingBand> = persistentListOf(),
     val xLabels: ImmutableList<String> = persistentListOf(),
     val yLabels: ImmutableList<String> = persistentListOf(),

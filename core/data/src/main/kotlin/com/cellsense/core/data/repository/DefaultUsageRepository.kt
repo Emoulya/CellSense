@@ -18,6 +18,7 @@ import com.cellsense.core.model.ForegroundUsageSlice
 import com.cellsense.core.model.ScreenOnSource
 import com.cellsense.core.model.SystemDailyUsageSummary
 import com.cellsense.core.model.UsageBucketKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToLong
@@ -81,6 +83,7 @@ class DefaultUsageRepository internal constructor(
 
     private val bufferMutex = Mutex()
     private val dbMutex = Mutex()
+    private val checkedClosedDays = ConcurrentHashMap.newKeySet<Long>()
     private val pendingDailyDeltas = HashMap<Long, PendingDailyDelta>()
     private val pendingAppDeltas = HashMap<Pair<Long, String>, PendingAppDelta>()
     private var lastFlushTimestampMs = 0L
@@ -264,6 +267,7 @@ class DefaultUsageRepository internal constructor(
             currentEpochDayFlow.value = today
         }
         if (!foregroundAppSource.hasUsageAccess()) {
+            checkedClosedDays.clear()
             systemSummariesFlow.value = emptyMap()
             return
         }
@@ -275,6 +279,7 @@ class DefaultUsageRepository internal constructor(
         val daysToQuery = withContext(ioDispatcher) {
             candidateDays.filter { day ->
                 if (day == today) return@filter true
+                if (day in checkedClosedDays) return@filter false
                 val existingDaily = usageDao.getDailyScreenUsage(day)
                 val existingApps = usageDao.getAppDrainForDay(day)
                 val finalized = existingDaily?.screenOnSource == ScreenOnSource.FINALIZED_SYSTEM_EVENTS_CODE &&
@@ -287,6 +292,10 @@ class DefaultUsageRepository internal constructor(
         val fetched = runCatching {
             foregroundAppSource.querySystemUsageForDays(daysToQuery)
         }.getOrNull() ?: return
+
+        for (day in daysToQuery) {
+            if (day < today) checkedClosedDays += day
+        }
 
         if (fetched.isNotEmpty()) {
             val mergedMem = HashMap(systemSummariesFlow.value)
@@ -388,51 +397,85 @@ class DefaultUsageRepository internal constructor(
             lastFlushTimestampMs = System.currentTimeMillis()
         }
 
-        withContext(ioDispatcher) {
-            dbMutex.withLock {
-                val dailyEntities = dailySnapshot.map { (epochDay, delta) ->
-                    val existing = usageDao.getDailyScreenUsage(epochDay)
-                        ?: DailyScreenUsageEntity(epochDay, 0L, 0L, 0.0)
-                    val updatedScreenOn = if (existing.screenOnSource != ScreenOnSource.SERVICE_TICKS.code) {
-                        existing.screenOnMs
-                    } else {
-                        existing.screenOnMs + delta.screenOnMs
+        try {
+            withContext(ioDispatcher) {
+                dbMutex.withLock {
+                    val dailyEntities = dailySnapshot.map { (epochDay, delta) ->
+                        val existing = usageDao.getDailyScreenUsage(epochDay)
+                            ?: DailyScreenUsageEntity(epochDay, 0L, 0L, 0.0)
+                        val updatedScreenOn = if (existing.screenOnSource != ScreenOnSource.SERVICE_TICKS.code) {
+                            existing.screenOnMs
+                        } else {
+                            existing.screenOnMs + delta.screenOnMs
+                        }
+                        existing.copy(
+                            screenOnMs = updatedScreenOn,
+                            screenOffMs = existing.screenOffMs + delta.screenOffMs,
+                            totalDrainMah = existing.totalDrainMah + delta.drainMah,
+                            monitoredMs = existing.monitoredMs + delta.monitoredMs,
+                        )
                     }
-                    existing.copy(
-                        screenOnMs = updatedScreenOn,
-                        screenOffMs = existing.screenOffMs + delta.screenOffMs,
-                        totalDrainMah = existing.totalDrainMah + delta.drainMah,
-                        monitoredMs = existing.monitoredMs + delta.monitoredMs,
+
+                    val existingAppsByDay = HashMap<Long, Map<String, AppDrainDailyEntity>>()
+                    val daysToFetch = appSnapshot.keys.map { it.first }.distinct()
+                    for (day in daysToFetch) {
+                        existingAppsByDay[day] = usageDao.getAppDrainForDay(day).associateBy { it.packageName }
+                    }
+
+                    val appEntities = appSnapshot.map { (key, delta) ->
+                        val (epochDay, pkg) = key
+                        val existing = existingAppsByDay[epochDay]?.get(pkg)
+                        AppDrainDailyEntity(
+                            epochDay = epochDay,
+                            packageName = pkg,
+                            appLabel = existing?.appLabel ?: delta.appLabel,
+                            foregroundMs = (existing?.foregroundMs ?: 0L) + delta.foregroundMs,
+                            measuredMah = (existing?.measuredMah ?: 0.0) + delta.measuredMah,
+                            isSystemOrBackground = delta.isSystemOrBackground,
+                            measuredForegroundMs = (existing?.measuredForegroundMs ?: 0L) + delta.measuredForegroundMs,
+                            launchCount = existing?.launchCount ?: 0,
+                            lastUsedMs = existing?.lastUsedMs,
+                            attributionVersion = CURRENT_ATTRIBUTION_VERSION,
+                        )
+                    }
+
+                    usageDao.applyUsageBatch(
+                        dailyEntries = dailyEntities,
+                        appEntries = appEntities,
                     )
                 }
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            restorePendingUsageDeltas(dailySnapshot, appSnapshot)
+            throw e
+        }
+    }
 
-                val existingAppsByDay = HashMap<Long, Map<String, AppDrainDailyEntity>>()
-                val daysToFetch = appSnapshot.keys.map { it.first }.distinct()
-                for (day in daysToFetch) {
-                    existingAppsByDay[day] = usageDao.getAppDrainForDay(day).associateBy { it.packageName }
-                }
-
-                val appEntities = appSnapshot.map { (key, delta) ->
-                    val (epochDay, pkg) = key
-                    val existing = existingAppsByDay[epochDay]?.get(pkg)
-                    AppDrainDailyEntity(
-                        epochDay = epochDay,
-                        packageName = pkg,
-                        appLabel = existing?.appLabel ?: delta.appLabel,
-                        foregroundMs = (existing?.foregroundMs ?: 0L) + delta.foregroundMs,
-                        measuredMah = (existing?.measuredMah ?: 0.0) + delta.measuredMah,
-                        isSystemOrBackground = delta.isSystemOrBackground,
-                        measuredForegroundMs = (existing?.measuredForegroundMs ?: 0L) + delta.measuredForegroundMs,
-                        launchCount = existing?.launchCount ?: 0,
-                        lastUsedMs = existing?.lastUsedMs,
-                        attributionVersion = CURRENT_ATTRIBUTION_VERSION,
+    private suspend fun restorePendingUsageDeltas(
+        dailySnapshot: Map<Long, PendingDailyDelta>,
+        appSnapshot: Map<Pair<Long, String>, PendingAppDelta>,
+    ) {
+        bufferMutex.withLock {
+            for ((day, failed) in dailySnapshot) {
+                if (pendingDailyDeltas.size >= MAX_RETRY_USAGE_KEYS && day !in pendingDailyDeltas) break
+                val target = pendingDailyDeltas.getOrPut(day) { PendingDailyDelta() }
+                target.screenOnMs += failed.screenOnMs
+                target.screenOffMs += failed.screenOffMs
+                target.drainMah += failed.drainMah
+                target.monitoredMs += failed.monitoredMs
+            }
+            for ((key, failed) in appSnapshot) {
+                if (pendingAppDeltas.size >= MAX_RETRY_USAGE_KEYS && key !in pendingAppDeltas) break
+                val target = pendingAppDeltas.getOrPut(key) {
+                    PendingAppDelta(
+                        appLabel = failed.appLabel,
+                        isSystemOrBackground = failed.isSystemOrBackground,
                     )
                 }
-
-                usageDao.applyUsageBatch(
-                    dailyEntries = dailyEntities,
-                    appEntries = appEntities,
-                )
+                target.foregroundMs += failed.foregroundMs
+                target.measuredForegroundMs += failed.measuredForegroundMs
+                target.measuredMah += failed.measuredMah
             }
         }
     }
@@ -731,5 +774,6 @@ class DefaultUsageRepository internal constructor(
         private const val OUTLIER_MAX_SCREEN_ON_MA = 1_500.0
         private const val OUTLIER_UNMEASURED_MAX_MAH = 25.0
         private const val DAY_LOOKBACK_FOR_RATE_MS = 86_400_000L
+        private const val MAX_RETRY_USAGE_KEYS = 2_000
     }
 }

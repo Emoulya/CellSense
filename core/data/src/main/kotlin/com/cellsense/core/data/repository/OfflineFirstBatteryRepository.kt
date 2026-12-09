@@ -151,7 +151,12 @@ class OfflineFirstBatteryRepository @Inject constructor(
     override fun observeSamplesBetween(startMs: Long, endMs: Long): Flow<List<TelemetrySample>> {
         val dbFlow = telemetryDao.observeSamplesInRange(startMs, endMs)
             .map { entities -> entities.map { it.toDomain() } }
-        return combine(dbFlow, liveRingBuffer) { dbDomain, ringSamples ->
+        val ringFlow = if (endMs == Long.MAX_VALUE || (endMs - startMs) > 600_000L) {
+            liveRingBuffer.throttleLatest(COARSE_RING_THROTTLE_MS)
+        } else {
+            liveRingBuffer
+        }
+        return combine(dbFlow, ringFlow) { dbDomain, ringSamples ->
             mergeAndDownsample(
                 dbSamples = dbDomain,
                 ringSamples = ringSamples.filter { it.timestampMs in startMs..endMs },

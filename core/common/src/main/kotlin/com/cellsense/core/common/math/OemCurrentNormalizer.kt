@@ -20,6 +20,7 @@ object OemCurrentNormalizer {
         val currentUa: Long,
         val powerMw: Int,
         val detectedMilliampsQuirk: Boolean,
+        val provedByCoulomb: Boolean = false,
     )
 
     fun normalize(
@@ -31,19 +32,21 @@ object OemCurrentNormalizer {
         coulombDeltaReferenceUa: Long? = null,
         manufacturer: String = "",
         levelPercent: Int = 50,
+        rememberedMilliampsQuirk: Boolean = false,
     ): NormalizedElectricalReading {
         if (rawCurrentNow == Long.MIN_VALUE || rawCurrentNow == Int.MIN_VALUE.toLong() || rawCurrentNow == 0L) {
             return NormalizedElectricalReading(
                 currentUa = 0L,
                 powerMw = 0,
                 detectedMilliampsQuirk = false,
+                provedByCoulomb = false,
             )
         }
 
         val absRaw = abs(rawCurrentNow)
-        val isMilliampsQuirk = when (calibration.currentScaleMode) {
-            CurrentScaleMode.MILLIAMPS -> true
-            CurrentScaleMode.MICROAMPS -> false
+        val (isMilliampsQuirk, provedByCoulomb) = when (calibration.currentScaleMode) {
+            CurrentScaleMode.MILLIAMPS -> true to false
+            CurrentScaleMode.MICROAMPS -> false to false
             CurrentScaleMode.AUTO -> detectMilliampsQuirk(
                 absRaw = absRaw,
                 status = status,
@@ -51,6 +54,7 @@ object OemCurrentNormalizer {
                 coulombDeltaReferenceUa = coulombDeltaReferenceUa,
                 manufacturer = manufacturer,
                 levelPercent = levelPercent,
+                rememberedMilliampsQuirk = rememberedMilliampsQuirk,
             )
         }
 
@@ -70,6 +74,7 @@ object OemCurrentNormalizer {
             currentUa = signedUa,
             powerMw = powerMw,
             detectedMilliampsQuirk = isMilliampsQuirk,
+            provedByCoulomb = provedByCoulomb,
         )
     }
 
@@ -80,18 +85,23 @@ object OemCurrentNormalizer {
         coulombDeltaReferenceUa: Long?,
         manufacturer: String,
         levelPercent: Int,
-    ): Boolean {
+        rememberedMilliampsQuirk: Boolean,
+    ): Pair<Boolean, Boolean> {
         if (coulombDeltaReferenceUa != null && abs(coulombDeltaReferenceUa) > 80_000L && absRaw in 1L..10_000L) {
             val ratio = abs(coulombDeltaReferenceUa).toDouble() / absRaw.toDouble()
-            if (ratio > 200.0) return true
+            if (ratio > 200.0) return true to true
+        }
+        if (rememberedMilliampsQuirk && absRaw in 1L..25_000L) {
+            return true to false
         }
         // Avoid scaling down genuine low trickle current near 100% (e.g. 10 mA = 10,000 uA)
         if (status == ChargeStatus.FULL || (status == ChargeStatus.CHARGING && levelPercent >= 97)) {
-            return false
+            return false to false
         }
         val isSamsung = manufacturer.equals("samsung", ignoreCase = true)
         val isActiveLoad = isScreenOn || status == ChargeStatus.CHARGING
-        return isSamsung && isActiveLoad && absRaw in 10L..6_000L
+        val detectedBySamsungRule = isSamsung && isActiveLoad && absRaw in 10L..6_000L
+        return detectedBySamsungRule to false
     }
 
     private fun normalizePolarity(

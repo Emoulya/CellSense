@@ -30,7 +30,6 @@ data class SettingsUiState(
     val chargeSessionCount: Int = 0,
     val hasUsagePermission: Boolean = false,
     val pendingClearedMessage: Boolean = false,
-    val versionName: String = "1.0.0",
 )
 
 @HiltViewModel

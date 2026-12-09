@@ -49,6 +49,8 @@ class AndroidBatteryDataSource @Inject constructor(
         context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
     private val coulombReferenceTracker = CoulombReferenceTracker()
+    @Volatile
+    private var provedMilliampsByCoulomb = false
 
     override fun observeLiveSnapshots(samplingIntervalMs: Flow<Long>): Flow<BatterySnapshot> {
         val rawTickFlow: Flow<Unit> = callbackFlow {
@@ -165,7 +167,11 @@ class AndroidBatteryDataSource @Inject constructor(
             coulombDeltaReferenceUa = coulombRefUa,
             manufacturer = Build.MANUFACTURER.orEmpty(),
             levelPercent = levelPercent,
+            rememberedMilliampsQuirk = provedMilliampsByCoulomb,
         )
+        if (normalized.provedByCoulomb) {
+            provedMilliampsByCoulomb = true
+        }
 
         val systemChargeRemaining = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && status == ChargeStatus.CHARGING) {
             batteryManager?.computeChargeTimeRemaining()?.takeIf { it in 1L..MAX_SYSTEM_CHARGE_TIME_MS }

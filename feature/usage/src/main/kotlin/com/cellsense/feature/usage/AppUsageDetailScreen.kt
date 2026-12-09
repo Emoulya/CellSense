@@ -582,9 +582,21 @@ private fun AppDetailDrainRateCard(
     val pct = state.drainInUsePctPerHrFormatted.orEmpty()
     val measuredDur = TelemetryFormatters.formatUsageDurationMillis(state.drainRateMeasuredMs)
     val subtitleText = when (state.drainRateStatus) {
-        AppDrainRateStatus.MEASURED -> stringResource(UiR.string.app_detail_drain_rate_sub, pct, measuredDur)
-        AppDrainRateStatus.SEVEN_DAY_FALLBACK -> stringResource(UiR.string.app_detail_drain_rate_7d_fallback, pct)
-        AppDrainRateStatus.STANDBY_MEASURED -> stringResource(UiR.string.app_detail_standby_rate_sub, pct, measuredDur)
+        AppDrainRateStatus.MEASURED -> if (pct.isNotBlank()) {
+            stringResource(UiR.string.app_detail_drain_rate_sub, pct, measuredDur)
+        } else {
+            stringResource(UiR.string.app_detail_drain_rate_sub_no_pct, measuredDur)
+        }
+        AppDrainRateStatus.SEVEN_DAY_FALLBACK -> if (pct.isNotBlank()) {
+            stringResource(UiR.string.app_detail_drain_rate_7d_fallback, pct)
+        } else {
+            stringResource(UiR.string.app_detail_drain_rate_7d_fallback_no_pct)
+        }
+        AppDrainRateStatus.STANDBY_MEASURED -> if (pct.isNotBlank()) {
+            stringResource(UiR.string.app_detail_standby_rate_sub, pct, measuredDur)
+        } else {
+            stringResource(UiR.string.app_detail_standby_rate_sub_no_pct, measuredDur)
+        }
         AppDrainRateStatus.CALIBRATING -> stringResource(UiR.string.app_detail_drain_calibrating)
         AppDrainRateStatus.CHARGER_ONLY -> stringResource(UiR.string.app_detail_drain_no_battery)
         AppDrainRateStatus.OUTLIER -> stringResource(UiR.string.app_detail_outlier_notice)

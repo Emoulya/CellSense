@@ -46,6 +46,15 @@ class HistoryViewModel @Inject constructor(
     private val selectedPointIndex = MutableStateFlow<Int?>(null)
     private val showAllSessions = MutableStateFlow(false)
 
+    private data class ComputedHistoryBase(
+        val uiState: HistoryUiState,
+        val samples: List<TelemetrySample>,
+        val metric: HistoryMetric,
+        val tempUnit: TemperatureUnit,
+        val tooltipFormatter: DateTimeFormatter,
+        val zone: ZoneId,
+    )
+
     private val baseStateFlow = combine(
         selectedRange.flatMapLatest { range -> observeHistoryFeed(range) },
         selectedRange,
@@ -65,17 +74,23 @@ class HistoryViewModel @Inject constructor(
         baseStateFlow,
         selectedPointIndex,
         showAllSessions,
-    ) { baseState, requestedIndex, expandAllSessions ->
-        val activeIndex = if (baseState.points.isEmpty()) {
+    ) { base, requestedIndex, expandAllSessions ->
+        val activeIndex = if (base.uiState.points.isEmpty()) {
             null
         } else {
-            (requestedIndex ?: baseState.points.lastIndex).coerceIn(0, baseState.points.lastIndex)
+            (requestedIndex ?: base.uiState.points.lastIndex).coerceIn(0, base.uiState.points.lastIndex)
         }
-        val activeMeta = activeIndex?.let { baseState.pointMetas.getOrNull(it) }
-        baseState.copy(
+        val activeSample = activeIndex?.let { base.samples.getOrNull(it) }
+        val tooltipTime = activeSample?.let {
+            base.tooltipFormatter.format(Instant.ofEpochMilli(it.timestampMs).atZone(base.zone))
+        }.orEmpty()
+        val tooltipValue = activeSample?.let {
+            formatMetricPointValue(it, base.metric, base.tempUnit)
+        }.orEmpty()
+        base.uiState.copy(
             selectedIndex = activeIndex,
-            tooltipTimeLabel = activeMeta?.timeLabel.orEmpty(),
-            tooltipValueLabel = activeMeta?.valueLabel.orEmpty(),
+            tooltipTimeLabel = tooltipTime,
+            tooltipValueLabel = tooltipValue,
             showAllSessions = expandAllSessions,
         )
     }.stateIn(
@@ -123,7 +138,7 @@ class HistoryViewModel @Inject constructor(
         metric: HistoryMetric,
         tempUnit: TemperatureUnit,
         languageTag: String,
-    ): HistoryUiState {
+    ): ComputedHistoryBase {
         val locale = Locale.forLanguageTag(languageTag)
         val zone = ZoneId.systemDefault()
         val nowMs = maxOf(
@@ -149,15 +164,6 @@ class HistoryViewModel @Inject constructor(
             val x = ((sample.timestampMs - startMs) / span).coerceIn(0f, 1f)
             val y = selectMetricValue(sample, metric)
             ChartPoint(xFraction = x, yValue = y)
-        }.toImmutableList()
-
-        val pointMetas = sortedSamples.map { sample ->
-            val instant = Instant.ofEpochMilli(sample.timestampMs).atZone(zone)
-            val valStr = formatMetricPointValue(sample, metric, tempUnit)
-            HistoryPointMeta(
-                timeLabel = tooltipFmt.format(instant),
-                valueLabel = valStr,
-            )
         }.toImmutableList()
 
         val sessionsInRange = feed.sessions
@@ -219,21 +225,27 @@ class HistoryViewModel @Inject constructor(
             0f
         }
 
-        return HistoryUiState(
-            range = range,
+        return ComputedHistoryBase(
+            uiState = HistoryUiState(
+                range = range,
+                metric = metric,
+                tempUnit = tempUnit,
+                points = points,
+                chargingBands = bands,
+                xLabels = xLabels,
+                yLabels = yLabels.toImmutableList(),
+                yMin = yMin,
+                yMax = yMax,
+                chargeCount = sessionUis.size,
+                avgPowerWatts = avgPower,
+                avgTempCelsius = avgTemp,
+                sessions = sessionUis,
+            ),
+            samples = sortedSamples,
             metric = metric,
             tempUnit = tempUnit,
-            points = points,
-            pointMetas = pointMetas,
-            chargingBands = bands,
-            xLabels = xLabels,
-            yLabels = yLabels.toImmutableList(),
-            yMin = yMin,
-            yMax = yMax,
-            chargeCount = sessionUis.size,
-            avgPowerWatts = avgPower,
-            avgTempCelsius = avgTemp,
-            sessions = sessionUis,
+            tooltipFormatter = tooltipFmt,
+            zone = zone,
         )
     }
 

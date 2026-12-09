@@ -40,6 +40,7 @@ class PreferencesDataSource @Inject constructor(
         val CURRENT_POLARITY_MODE = stringPreferencesKey("current_polarity_mode")
         val ACCUMULATED_CHARGED_MAH = doublePreferencesKey("accumulated_charged_mah")
         val CYCLES_SEEDED = booleanPreferencesKey("cycles_seeded_from_db")
+        val NOTIFICATION_PERMISSION_REQUESTED = booleanPreferencesKey("notification_permission_requested")
     }
 
     private val safePreferencesFlow: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -94,6 +95,10 @@ class PreferencesDataSource @Inject constructor(
         (prefs[Keys.ACCUMULATED_CHARGED_MAH] ?: 0.0).coerceAtLeast(0.0)
     }
 
+    val hasRequestedNotificationPermission: Flow<Boolean> = safePreferencesFlow.map { prefs ->
+        prefs[Keys.NOTIFICATION_PERMISSION_REQUESTED] == true
+    }
+
     suspend fun setLanguage(language: AppLanguage) {
         safeEdit { it[Keys.LANGUAGE] = language.name }
     }
@@ -143,6 +148,10 @@ class PreferencesDataSource @Inject constructor(
             val current = (prefs[Keys.ACCUMULATED_CHARGED_MAH] ?: 0.0).coerceAtLeast(0.0)
             prefs[Keys.ACCUMULATED_CHARGED_MAH] = current + deltaMah
         }
+    }
+
+    suspend fun markNotificationPermissionRequested() {
+        safeEdit { it[Keys.NOTIFICATION_PERMISSION_REQUESTED] = true }
     }
 
     suspend fun seedAccumulatedChargedMahIfNeeded(historicalClosedMah: Double) {

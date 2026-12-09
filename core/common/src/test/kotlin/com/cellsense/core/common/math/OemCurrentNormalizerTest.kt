@@ -103,4 +103,60 @@ class OemCurrentNormalizerTest {
         assertEquals(0L, result.currentUa)
         assertEquals(0, result.powerMw)
     }
+
+    @Test
+    fun `coulomb proved milliamp quirk persists for subsequent idle readings but guards huge values`() {
+        val active = OemCurrentNormalizer.normalize(
+            rawCurrentNow = 450L,
+            voltageMv = 3_900,
+            status = ChargeStatus.DISCHARGING,
+            isScreenOn = true,
+            calibration = defaultCalibration,
+            coulombDeltaReferenceUa = -460_000L,
+            manufacturer = "Xiaomi",
+            levelPercent = 60,
+        )
+        assertTrue(active.detectedMilliampsQuirk)
+        assertTrue(active.provedByCoulomb)
+        assertEquals(-450_000L, active.currentUa)
+
+        val idle = OemCurrentNormalizer.normalize(
+            rawCurrentNow = 45L,
+            voltageMv = 3_900,
+            status = ChargeStatus.DISCHARGING,
+            isScreenOn = false,
+            calibration = defaultCalibration,
+            coulombDeltaReferenceUa = null,
+            manufacturer = "Xiaomi",
+            levelPercent = 60,
+            rememberedMilliampsQuirk = active.provedByCoulomb,
+        )
+        assertTrue(idle.detectedMilliampsQuirk)
+        assertEquals(-45_000L, idle.currentUa)
+
+        val samsungHeuristic = OemCurrentNormalizer.normalize(
+            rawCurrentNow = 1_500L,
+            voltageMv = 4_000,
+            status = ChargeStatus.CHARGING,
+            isScreenOn = true,
+            calibration = defaultCalibration,
+            manufacturer = "samsung",
+            levelPercent = 50,
+        )
+        assertTrue(samsungHeuristic.detectedMilliampsQuirk)
+        assertFalse(samsungHeuristic.provedByCoulomb)
+
+        val microampGuard = OemCurrentNormalizer.normalize(
+            rawCurrentNow = 400_000L,
+            voltageMv = 3_900,
+            status = ChargeStatus.DISCHARGING,
+            isScreenOn = true,
+            calibration = defaultCalibration,
+            manufacturer = "Xiaomi",
+            levelPercent = 60,
+            rememberedMilliampsQuirk = true,
+        )
+        assertFalse(microampGuard.detectedMilliampsQuirk)
+        assertEquals(-400_000L, microampGuard.currentUa)
+    }
 }

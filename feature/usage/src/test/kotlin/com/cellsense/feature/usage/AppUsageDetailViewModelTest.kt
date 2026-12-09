@@ -265,6 +265,7 @@ class AppUsageDetailViewModelTest {
             assertEquals(AppDrainRateStatus.STANDBY_MEASURED, sb.drainRateStatus)
             // 120 mAh / 4h screen off = 30 mA -> -25% vs 40 mA standby avg -> LIGHT
             assertEquals(30, sb.drainInUseMa)
+            assertNull(sb.drainInUsePctPerHrFormatted)
             assertEquals(AppDrainTier.LIGHT, sb.drainTier)
             assertEquals(LastUsedKind.NONE, sb.lastUsed.kind)
             assertFalse(sb.openedFromMidnightCarryover)

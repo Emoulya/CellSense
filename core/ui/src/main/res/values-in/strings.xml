@@ -144,7 +144,7 @@
     <string name="health_calibrating">Mengkalibrasi</string>
     <string name="health_banner_sessions">Estimasi Coulomb-counter lokal dari %1$d sesi pengisian valid di perangkat ini</string>
     <string name="health_banner_initial">Estimasi awal dari charge counter fuel gauge; selesaikan siklus pengisian penuh untuk presisi lebih tinggi</string>
-    <string name="health_banner_calibrating">Menunggu sesi pengisian minimal 20% (atau baterai di atas 30%) untuk mengukur kapasitas fuel gauge</string>
+    <string name="health_banner_calibrating" formatted="false">Menunggu sesi pengisian minimal 20% (atau baterai di atas 30%) untuk mengukur kapasitas fuel gauge</string>
     <string name="health_banner_missing_design_cap">Kapasitas desain tidak terdeteksi otomatis. Atur kapasitas desain baterai di Pengaturan untuk menghitung kesehatan baterai.</string>
     <string name="health_capacity_bar_label">Kapasitas efektif</string>
     <string name="health_capacity_ratio">%1$s dari %2$s</string>
@@ -265,8 +265,11 @@
     <string name="app_detail_standby_drain">Kuras saat siaga</string>
     <string name="app_detail_drain_per_hr">%1$s%%/j</string>
     <string name="app_detail_drain_rate_sub">%1$s%%/j · %2$s di baterai</string>
+    <string name="app_detail_drain_rate_sub_no_pct">%1$s di baterai</string>
     <string name="app_detail_drain_rate_7d_fallback">Rata 7h · %1$s%%/j</string>
+    <string name="app_detail_drain_rate_7d_fallback_no_pct">Rata 7h</string>
     <string name="app_detail_standby_rate_sub">%1$s%%/j · %2$s layar mati</string>
+    <string name="app_detail_standby_rate_sub_no_pct">%1$s layar mati</string>
     <string name="app_detail_drain_calibrating">Butuh 5 m+ di baterai</string>
     <string name="app_detail_drain_no_battery">Hanya saat isi daya</string>
     <string name="app_detail_tier_light">Ringan</string>
