@@ -77,7 +77,9 @@ class SessionStateMachine(
         if (prev == null) {
             activeCharging?.let { ongoing ->
                 val gap = snapshot.timestampMs - ongoing.endTimeMs
-                if (gap > MAX_BRIDGED_GAP_MS || gap < 0L) {
+                val isBrokenContinuity = gap > MAX_INTEGRATION_GAP_MS &&
+                    (!snapshot.isActivelyCharging || snapshot.levelPercent + 1 < ongoing.endLevelPct)
+                if (gap > MAX_BRIDGED_GAP_MS || gap < 0L || isBrokenContinuity) {
                     staleClosedCharging = ongoing.copy(isOngoing = false)
                     activeCharging = null
                     chargingPowerSamples = 0
@@ -87,12 +89,26 @@ class SessionStateMachine(
             }
             activeDischarge?.let { ongoing ->
                 val gap = snapshot.timestampMs - ongoing.endTimeMs
-                if (gap > MAX_BRIDGED_GAP_MS || gap < 0L) {
+                val isBrokenContinuity = gap > MAX_INTEGRATION_GAP_MS &&
+                    (snapshot.isActivelyCharging || snapshot.levelPercent > ongoing.endLevelPct + 1)
+                if (gap > MAX_BRIDGED_GAP_MS || gap < 0L || isBrokenContinuity) {
                     staleClosedDischarge = ongoing.copy(isOngoing = false)
                     activeDischarge = null
                     dischargeTempSamples = 0
                     dischargeTempSumC = 0.0
                 }
+            }
+        }
+        val staleHealthMeasurement = staleClosedCharging?.let { stale ->
+            if (stale.isValidForHealth || (stale.endLevelPct - stale.startLevelPct) >= CoulombHealthCalculator.MIN_VALID_DELTA_SOC) {
+                buildHealthMeasurement(
+                    session = stale,
+                    snapshot = snapshot,
+                    calibration = calibration,
+                    measurementTimeMs = stale.endTimeMs,
+                )
+            } else {
+                null
             }
         }
 
@@ -135,6 +151,7 @@ class SessionStateMachine(
                 return TransitionResult(
                     closedChargingSession = staleClosedCharging,
                     closedDischargeSession = closedDischarge ?: staleClosedDischarge,
+                    healthMeasurement = staleHealthMeasurement,
                     intervalDrainMah = 0.0,
                     intervalDeltaMs = dtMs,
                     intervalStartMs = intervalStartMs,
@@ -212,7 +229,7 @@ class SessionStateMachine(
                 updatedChargingSession = updatedCharging,
                 closedChargingSession = staleClosedCharging,
                 closedDischargeSession = closedDischarge ?: staleClosedDischarge,
-                healthMeasurement = fullMeasurement,
+                healthMeasurement = fullMeasurement ?: staleHealthMeasurement,
                 intervalDrainMah = 0.0,
                 intervalDeltaMs = dtMs,
                 intervalStartMs = intervalStartMs,
@@ -302,7 +319,7 @@ class SessionStateMachine(
                 closedChargingSession = closedCharging ?: staleClosedCharging,
                 updatedDischargeSession = updatedDischarge,
                 closedDischargeSession = staleClosedDischarge,
-                healthMeasurement = healthFromClosed,
+                healthMeasurement = healthFromClosed ?: staleHealthMeasurement,
                 intervalDrainMah = effectiveDrainMah,
                 intervalDeltaMs = dtMs,
                 intervalStartMs = intervalStartMs,
@@ -350,6 +367,7 @@ class SessionStateMachine(
         session: ChargingSession,
         snapshot: BatterySnapshot,
         calibration: DeviceCalibration,
+        measurementTimeMs: Long = snapshot.timestampMs,
     ): HealthMeasurement? {
         val measuredCap = CoulombHealthCalculator.computeSessionCapacityMah(
             startLevelPct = session.startLevelPct,
@@ -368,7 +386,7 @@ class SessionStateMachine(
 
         return HealthMeasurement(
             sessionId = session.id,
-            timestampMs = snapshot.timestampMs,
+            timestampMs = measurementTimeMs,
             measuredCapMah = measuredCap,
             designCapMah = designCap,
             healthPercent = healthPct,

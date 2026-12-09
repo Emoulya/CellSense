@@ -179,4 +179,48 @@ class SessionsViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun `HealthViewModel excludes zero-percent health rows when design capacity is unknown`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val sessionRepo = mockk<SessionRepository> {
+                every { observeHealthSummary() } returns flowOf(
+                    HealthSummary(
+                        estimatedCapacityMah = 4_550,
+                        designCapacityMah = null,
+                        healthPercent = null,
+                        tier = BatteryHealthTier.CALIBRATING,
+                        chargeCycles = 12,
+                        measuredAtPct = 100,
+                        lastMeasuredTimeMs = 1_700_600_000_000L,
+                        validSessionCount = 2,
+                        reportedCondition = ThermalCondition.GOOD,
+                        historyTrend = listOf(
+                            HealthMeasurement(1L, 1L, 1_700_000_000_000L, 4_500, 0, 0, 100, 70, 10),
+                            HealthMeasurement(2L, 2L, 1_700_600_000_000L, 4_550, 0, 0, 100, 75, 12),
+                        ),
+                    ),
+                )
+            }
+            val settingsRepo = mockk<SettingsRepository> {
+                every { userPreferences } returns flowOf(UserPreferences())
+            }
+
+            val viewModel = HealthViewModel(
+                sessionRepository = sessionRepo,
+                settingsRepository = settingsRepo,
+                defaultDispatcher = testDispatcher,
+            )
+
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            testScheduler.advanceUntilIdle()
+            val state = viewModel.uiState.value
+            assertEquals(0, state.trendPoints.size)
+            assertTrue(state.needsDesignCapacitySetup)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }

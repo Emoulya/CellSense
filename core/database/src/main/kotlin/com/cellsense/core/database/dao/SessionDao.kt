@@ -64,6 +64,9 @@ interface SessionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHealthMeasurement(measurement: HealthMeasurementEntity): Long
 
+    @Query("SELECT COUNT(*) FROM health_measurements WHERE sessionId = :sessionId")
+    suspend fun countHealthMeasurementsForSession(sessionId: Long): Int
+
     @Query("SELECT * FROM health_measurements ORDER BY timestampMs ASC")
     fun observeHealthMeasurements(): Flow<List<HealthMeasurementEntity>>
 

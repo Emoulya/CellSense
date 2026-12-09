@@ -252,6 +252,132 @@ class SessionStateMachineTest {
         assertNotNull(fresh)
         assertEquals(0L, fresh!!.id)
         assertEquals(restartMs, fresh.startTimeMs)
+        val staleMeasurement = firstTick.healthMeasurement
+        assertNotNull(staleMeasurement)
+        assertEquals(oldEndMs, staleMeasurement!!.timestampMs)
+        assertEquals(9L, staleMeasurement.sessionId)
+    }
+
+    @Test
+    fun `overnight 8h discharge gap with higher restored level closes stale discharge at original endTimeMs`() {
+        val oldEndMs = 1_000L
+        val restartMs = oldEndMs + 8 * 3_600_000L
+        val staleDischarge = DischargeSession(
+            id = 12L,
+            startTimeMs = 500L,
+            endTimeMs = oldEndMs,
+            startLevelPct = 95,
+            endLevelPct = 60,
+            usedMah = 1_750.0,
+            avgTempC = 32.0,
+            maxTempC = 34.0,
+            screenOnDurationMs = 200L,
+            screenOnUsedMah = 1_000.0,
+            screenOnDropPct = 20,
+            screenOffDurationMs = 300L,
+            screenOffUsedMah = 750.0,
+            screenOffDropPct = 15,
+            isOngoing = true,
+        )
+        val sm = SessionStateMachine(initialDischargeSession = staleDischarge)
+
+        val firstTick = sm.onSnapshot(
+            snapshot(restartMs, 100, -400_000L, -1_600, 4_800_000L, ChargeStatus.DISCHARGING, isScreenOn = true),
+            calibration,
+        )
+
+        val closed = firstTick.closedDischargeSession
+        assertNotNull(closed)
+        assertEquals(12L, closed!!.id)
+        assertEquals(oldEndMs, closed.endTimeMs)
+        assertFalse(closed.isOngoing)
+
+        val fresh = firstTick.updatedDischargeSession
+        assertNotNull(fresh)
+        assertEquals(0L, fresh!!.id)
+        assertEquals(restartMs, fresh.startTimeMs)
+        assertEquals(100, fresh.startLevelPct)
+    }
+
+    @Test
+    fun `8h charging gap followed by unplug closes charging at original endTimeMs and records health measurement`() {
+        val oldEndMs = 5_000L
+        val restartMs = oldEndMs + 8 * 3_600_000L
+        val staleCharge = ChargingSession(
+            id = 14L,
+            startTimeMs = 1_000L,
+            endTimeMs = oldEndMs,
+            startLevelPct = 20,
+            endLevelPct = 90,
+            startChargeCounterUah = 1_000_000L,
+            endChargeCounterUah = 4_500_000L,
+            integratedMah = 3_500.0,
+            avgPowerWatts = 15.0,
+            peakPowerWatts = 18.0,
+            peakPowerLevelPct = 35,
+            maxTempC = 36.0,
+            peakTempLevelPct = 50,
+            pluggedType = PluggedType.AC,
+            isValidForHealth = true,
+            isOngoing = true,
+        )
+        val sm = SessionStateMachine(initialChargingSession = staleCharge)
+
+        val firstTick = sm.onSnapshot(
+            snapshot(restartMs, 88, -450_000L, -1_800, 4_400_000L, ChargeStatus.DISCHARGING, isScreenOn = true),
+            calibration,
+        )
+
+        val closed = firstTick.closedChargingSession
+        assertNotNull(closed)
+        assertEquals(14L, closed!!.id)
+        assertEquals(oldEndMs, closed.endTimeMs)
+        assertFalse(closed.isOngoing)
+
+        val measurement = firstTick.healthMeasurement
+        assertNotNull(measurement)
+        assertEquals(14L, measurement!!.sessionId)
+        assertEquals(oldEndMs, measurement.timestampMs)
+        assertEquals(5_000, measurement.measuredCapMah)
+
+        val discharge = firstTick.updatedDischargeSession
+        assertNotNull(discharge)
+        assertEquals(restartMs, discharge!!.startTimeMs)
+    }
+
+    @Test
+    fun `8h discharge gap followed by active charging closes stale discharge at original endTimeMs`() {
+        val oldEndMs = 2_000L
+        val restartMs = oldEndMs + 8 * 3_600_000L
+        val staleDischarge = DischargeSession(
+            id = 17L,
+            startTimeMs = 1_000L,
+            endTimeMs = oldEndMs,
+            startLevelPct = 90,
+            endLevelPct = 40,
+            usedMah = 2_500.0,
+            avgTempC = 33.0,
+            maxTempC = 35.0,
+            screenOnDurationMs = 500L,
+            screenOnUsedMah = 1_500.0,
+            screenOnDropPct = 30,
+            screenOffDurationMs = 500L,
+            screenOffUsedMah = 1_000.0,
+            screenOffDropPct = 20,
+            isOngoing = true,
+        )
+        val sm = SessionStateMachine(initialDischargeSession = staleDischarge)
+
+        val firstTick = sm.onSnapshot(
+            snapshot(restartMs, 42, 2_000_000L, 8_000, 2_100_000L, ChargeStatus.CHARGING, isScreenOn = true),
+            calibration,
+        )
+
+        val closed = firstTick.closedDischargeSession
+        assertNotNull(closed)
+        assertEquals(17L, closed!!.id)
+        assertEquals(oldEndMs, closed.endTimeMs)
+        assertFalse(closed.isOngoing)
     }
 
     private fun snapshot(

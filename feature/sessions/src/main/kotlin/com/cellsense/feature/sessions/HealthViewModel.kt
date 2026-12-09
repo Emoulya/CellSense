@@ -66,7 +66,9 @@ class HealthViewModel @Inject constructor(
                 dtFmt.format(Instant.ofEpochMilli(ts).atZone(zone))
             }
 
-            val trend = summary.historyTrend.sortedBy { it.timestampMs }
+            val trend = summary.historyTrend
+                .filter { it.healthPercent > 0 }
+                .sortedBy { it.timestampMs }
             val trendPoints = if (trend.size >= 2) {
                 val minT = trend.first().timestampMs
                 val maxT = trend.last().timestampMs

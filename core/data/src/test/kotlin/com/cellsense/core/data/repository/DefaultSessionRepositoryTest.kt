@@ -12,6 +12,7 @@ import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
 import com.cellsense.core.model.ChargingSession
+import com.cellsense.core.model.HealthMeasurement
 import com.cellsense.core.model.PluggedType
 import com.cellsense.core.model.ThermalCondition
 import io.mockk.every
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -161,6 +163,82 @@ class DefaultSessionRepositoryTest {
         repo.observeHealthSummary().test {
             val summary = awaitItem()
             assertEquals(2, summary.chargeCycles)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `saveHealthMeasurement skips duplicate rows for the same sessionId`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { tempFolder.newFile("session_health_dup.preferences_pb") },
+        )
+        val prefs = PreferencesDataSource(dataStore)
+        prefs.setDetectedDesignCapacity(5_000)
+
+        val liveFlow = MutableStateFlow(
+            BatterySnapshot(
+                timestampMs = 500_000L,
+                levelPercent = 100,
+                voltageMv = 4_300,
+                rawCurrentUa = 0L,
+                normalizedCurrentUa = 0L,
+                powerMw = 0,
+                tempDeciC = 300,
+                chargeCounterUah = 4_800_000L,
+                energyCounterNwh = 0L,
+                status = ChargeStatus.FULL,
+                pluggedType = PluggedType.AC,
+                healthCondition = ThermalCondition.GOOD,
+                technology = "Li-poly",
+                hardwareCycleCount = null,
+                systemChargeTimeRemainingMs = null,
+                isScreenOn = true,
+            ),
+        )
+        val telemetryRepo = mockk<BatteryTelemetryRepository> {
+            every { liveSnapshot } returns liveFlow
+        }
+        val repo = DefaultSessionRepository(
+            sessionDao = db.sessionDao(),
+            preferencesDataSource = prefs,
+            telemetryRepository = telemetryRepo,
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+        )
+
+        val first = repo.saveHealthMeasurement(
+            HealthMeasurement(
+                sessionId = 42L,
+                timestampMs = 400_000L,
+                measuredCapMah = 4_800,
+                designCapMah = 5_000,
+                healthPercent = 96,
+                measuredAtPct = 100,
+                deltaSocPct = 70,
+                cycleCount = 10,
+            ),
+        )
+        val duplicate = repo.saveHealthMeasurement(
+            HealthMeasurement(
+                sessionId = 42L,
+                timestampMs = 500_000L,
+                measuredCapMah = 4_850,
+                designCapMah = 5_000,
+                healthPercent = 97,
+                measuredAtPct = 100,
+                deltaSocPct = 70,
+                cycleCount = 10,
+            ),
+        )
+
+        assertTrue(first > 0L)
+        assertEquals(0L, duplicate)
+        repo.observeHealthSummary().test {
+            val summary = awaitItem()
+            assertEquals(1, summary.validSessionCount)
+            assertEquals(1, summary.historyTrend.size)
             cancelAndIgnoreRemainingEvents()
         }
     }
