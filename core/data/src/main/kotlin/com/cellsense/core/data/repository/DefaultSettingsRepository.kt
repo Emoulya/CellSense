@@ -24,6 +24,12 @@ class DefaultSettingsRepository @Inject constructor(
 ) : SettingsRepository {
 
     override val userPreferences: Flow<UserPreferences> = preferencesDataSource.userPreferences
+    override val hasRequestedNotificationPermission: Flow<Boolean> =
+        preferencesDataSource.hasRequestedNotificationPermission
+
+    override suspend fun markNotificationPermissionRequested() = withContext(ioDispatcher) {
+        preferencesDataSource.markNotificationPermissionRequested()
+    }
 
     override suspend fun setLanguage(language: AppLanguage) = withContext(ioDispatcher) {
         preferencesDataSource.setLanguage(language)

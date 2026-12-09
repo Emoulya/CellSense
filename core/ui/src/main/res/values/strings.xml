@@ -144,7 +144,7 @@
     <string name="health_calibrating">Calibrating</string>
     <string name="health_banner_sessions">Coulomb-counter estimate from %1$d valid sessions on this device</string>
     <string name="health_banner_initial">Baseline estimate from fuel-gauge charge counter; complete a full cycle for higher precision</string>
-    <string name="health_banner_calibrating">Waiting for a 20%+ charge session (or battery above 30%) to measure fuel-gauge capacity</string>
+    <string name="health_banner_calibrating" formatted="false">Waiting for a 20%+ charge session (or battery above 30%) to measure fuel-gauge capacity</string>
     <string name="health_banner_missing_design_cap">Design capacity was not detected automatically. Set your battery design capacity in Settings to calculate battery health.</string>
     <string name="health_capacity_bar_label">Effective capacity</string>
     <string name="health_capacity_ratio">%1$s / %2$s</string>
@@ -265,8 +265,11 @@
     <string name="app_detail_standby_drain">Standby drain</string>
     <string name="app_detail_drain_per_hr">%1$s%%/h</string>
     <string name="app_detail_drain_rate_sub">%1$s%%/h · %2$s on battery</string>
+    <string name="app_detail_drain_rate_sub_no_pct">%1$s on battery</string>
     <string name="app_detail_drain_rate_7d_fallback">7d avg · %1$s%%/h</string>
+    <string name="app_detail_drain_rate_7d_fallback_no_pct">7d avg</string>
     <string name="app_detail_standby_rate_sub">%1$s%%/h · %2$s screen off</string>
+    <string name="app_detail_standby_rate_sub_no_pct">%1$s screen off</string>
     <string name="app_detail_drain_calibrating">Needs 5 m+ on battery</string>
     <string name="app_detail_drain_no_battery">Used on charger only</string>
     <string name="app_detail_tier_light">Light</string>

@@ -431,4 +431,72 @@ class DefaultUsageRepositoryTest {
         repo.refreshSystemUsageSnapshot(days = 7)
         assertFalse(queriedBatches.last().contains(20_500L))
     }
+
+    @Test
+    fun `empty closed day is cached after first query and failed flush preserves pending deltas`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val today = 20_600L
+        val emptyYesterday = today - 1L
+        val dailyStore = HashMap<Long, DailyScreenUsageEntity>()
+        val appStore = HashMap<Long, MutableList<AppDrainDailyEntity>>()
+        val queriedDays = mutableListOf<List<Long>>()
+        var failFlush = true
+
+        val usageDao = mockk<UsageDao>(relaxed = true) {
+            coEvery { getDailyScreenUsage(any()) } answers { dailyStore[firstArg()] }
+            coEvery { getAppDrainForDay(any()) } answers { appStore[firstArg()].orEmpty() }
+            coEvery { applyUsageBatch(any(), any()) } answers {
+                if (failFlush) throw IllegalStateException("Storage busy")
+                val dailyList = firstArg<List<DailyScreenUsageEntity>>()
+                val appList = secondArg<List<AppDrainDailyEntity>>()
+                dailyList.forEach { dailyStore[it.epochDay] = it }
+                appList.groupBy { it.epochDay }.forEach { (day, list) ->
+                    appStore[day] = list.toMutableList()
+                }
+            }
+        }
+        val sessionDao = mockk<SessionDao>(relaxed = true) {
+            every { observeDischargeSessionsSince(any()) } returns flowOf(emptyList())
+        }
+        val fgSource = mockk<ForegroundAppSource>(relaxed = true) {
+            every { hasUsageAccess() } returns true
+            coEvery { querySystemUsageForDays(any()) } answers {
+                val batch = firstArg<List<Long>>()
+                queriedDays += batch
+                mapOf(
+                    emptyYesterday to SystemDailyUsageSummary(epochDay = emptyYesterday, screenOnMs = 0L, apps = emptyList()),
+                    today to SystemDailyUsageSummary(epochDay = today, screenOnMs = 60_000L, apps = emptyList()),
+                ).filterKeys { it in batch }
+            }
+        }
+
+        val repo = DefaultUsageRepository(
+            usageDao = usageDao,
+            sessionDao = sessionDao,
+            foregroundAppSource = fgSource,
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+            epochDayProvider = { today },
+        )
+
+        repo.refreshSystemUsageSnapshot(days = 7)
+        assertTrue(queriedDays.last().contains(emptyYesterday))
+
+        repo.refreshSystemUsageSnapshot(days = 7)
+        assertFalse(queriedDays.last().contains(emptyYesterday))
+
+        // Failed flush restores deltas so retry writes full accumulated amount
+        repo.recordUsageSlices(
+            slices = listOf(ForegroundUsageSlice(today, "com.app", "App", durationMs = 120_000L, isScreenOn = true, isDrainMeasured = true)),
+            totalDrainMah = 25.0,
+            monitoredDeltaMs = 120_000L,
+        )
+        assertTrue(runCatching { repo.flushUsageBuffer() }.isFailure)
+        assertEquals(null, dailyStore[today])
+
+        failFlush = false
+        repo.flushUsageBuffer()
+        assertEquals(25.0, dailyStore[today]!!.totalDrainMah, 0.01)
+        assertEquals(120_000L, appStore[today]!!.first { it.packageName == "com.app" }.foregroundMs)
+    }
 }

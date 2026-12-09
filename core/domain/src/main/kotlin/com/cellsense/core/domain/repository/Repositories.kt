@@ -33,11 +33,11 @@ interface ForegroundAppSource {
         startMs: Long,
         endMs: Long,
         isScreenOn: Boolean,
-    ): List<ForegroundUsageSlice> = emptyList()
+    ): List<ForegroundUsageSlice>
 
     suspend fun querySystemUsageForDays(
         epochDays: List<Long>,
-    ): Map<Long, SystemDailyUsageSummary> = emptyMap()
+    ): Map<Long, SystemDailyUsageSummary>
 }
 
 interface TelemetryMonitorController {
@@ -76,34 +76,22 @@ interface SessionRepository {
 interface UsageRepository {
     fun observeDailyScreenUsage(days: Int = 7): Flow<List<DailyScreenUsage>>
     fun observeAppUsageBreakdown(days: Int = 7): Flow<List<AppUsageDrain>>
-    fun observeAppUsageBreakdownForDay(epochDay: Long): Flow<List<AppUsageDrain>> =
-        observeAppUsageBreakdown(days = 7)
-    fun observeAppUsageHistory(packageName: String, days: Int = 7): Flow<AppUsageHistory> =
-        kotlinx.coroutines.flow.flowOf(
-            AppUsageHistory(
-                packageName = packageName,
-                appLabel = packageName,
-                bucketKind = com.cellsense.core.model.UsageBucketKind.USER_APP,
-                days = emptyList(),
-                sevenDaySummary = null,
-                sevenDayScreenOnMs = 0L,
-                sevenDayScreenOffMs = 0L,
-                deviceScreenOnAvgMa = null,
-                deviceScreenOffAvgMa = null,
-            ),
-        )
+    fun observeAppUsageBreakdownForDay(epochDay: Long): Flow<List<AppUsageDrain>>
+    fun observeAppUsageHistory(packageName: String, days: Int = 7): Flow<AppUsageHistory>
     fun hasUsageAccessPermission(): Boolean
-    suspend fun refreshSystemUsageSnapshot(days: Int = 7) {}
+    suspend fun refreshSystemUsageSnapshot(days: Int = 7)
     suspend fun recordUsageSlices(
         slices: List<ForegroundUsageSlice>,
         totalDrainMah: Double,
         monitoredDeltaMs: Long = 0L,
-    ) {}
-    suspend fun flushUsageBuffer() {}
+    )
+    suspend fun flushUsageBuffer()
 }
 
 interface SettingsRepository {
     val userPreferences: Flow<UserPreferences>
+    val hasRequestedNotificationPermission: Flow<Boolean>
+    suspend fun markNotificationPermissionRequested()
     suspend fun setLanguage(language: AppLanguage)
     suspend fun setTemperatureUnit(unit: TemperatureUnit)
     suspend fun setTheme(theme: ThemePreference)

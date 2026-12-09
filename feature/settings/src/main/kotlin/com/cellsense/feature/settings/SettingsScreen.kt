@@ -1,6 +1,9 @@
 package com.cellsense.feature.settings
 
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,6 +80,8 @@ fun SettingsRoute(
     val snackbarHostState = remember { SnackbarHostState() }
     val clearedMessage = stringResource(UiR.string.settings_clear_done)
     val colors = CellSenseTheme.colors
+    val context = LocalContext.current
+    val resolvedVersionName = remember(context) { resolveAppVersionName(context) }
 
     LaunchedEffect(state.pendingClearedMessage) {
         if (state.pendingClearedMessage) {
@@ -98,6 +103,7 @@ fun SettingsRoute(
             onSelectCurrentPolarityMode = viewModel::selectCurrentPolarityMode,
             onClearChargeHistory = viewModel::clearChargeHistory,
             onRefreshUsagePermission = viewModel::refreshUsagePermission,
+            versionName = resolvedVersionName,
         )
         SnackbarHost(
             hostState = snackbarHostState,
@@ -129,6 +135,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onRefreshUsagePermission: () -> Unit = {},
     hasUsagePermissionOverride: Boolean? = null,
+    versionName: String = "1.0.0",
 ) {
     val colors = CellSenseTheme.colors
     val spacing = CellSenseTheme.spacing
@@ -434,7 +441,7 @@ fun SettingsScreen(
             LabOutlineDivider()
             LabKeyValueRow(
                 label = stringResource(UiR.string.app_title),
-                value = "v${state.versionName}",
+                value = "v$versionName",
             )
         }
     }
@@ -670,6 +677,19 @@ private fun ClearChargeHistoryDialog(
         },
     )
 }
+
+@Suppress("DEPRECATION")
+private fun resolveAppVersionName(context: Context): String = runCatching {
+    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.PackageInfoFlags.of(0L),
+        )
+    } else {
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }
+    info.versionName?.takeIf { it.isNotBlank() } ?: "1.0.0"
+}.getOrDefault("1.0.0")
 
 @Preview(showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable

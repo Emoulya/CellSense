@@ -4,7 +4,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -57,5 +59,17 @@ class PreferencesDataSourceTest {
         val afterOverride = ds.userPreferences.first()
         assertEquals(4_500, afterOverride.calibration.detectedDesignCapacityMah)
         assertEquals(5_100, afterOverride.calibration.resolvedDesignCapacityMah)
+    }
+
+    @Test
+    fun `hasRequestedNotificationPermission flips from false to true once marked`() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { tempFolder.newFile("notif_perm.preferences_pb") },
+        )
+        val ds = PreferencesDataSource(dataStore)
+        assertFalse(ds.hasRequestedNotificationPermission.first())
+        ds.markNotificationPermissionRequested()
+        assertTrue(ds.hasRequestedNotificationPermission.first())
     }
 }

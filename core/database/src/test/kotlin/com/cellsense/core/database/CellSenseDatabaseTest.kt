@@ -131,6 +131,37 @@ class CellSenseDatabaseTest {
     }
 
     @Test
+    fun `replaceSamples deletes 40000 old ids across 900-id chunks above modern SQLite limit`() = runTest {
+        val total = 40_000
+        (0 until total step 1_000).forEach { start ->
+            val batch = (start until minOf(start + 1_000, total)).map { i ->
+                TelemetrySampleEntity(
+                    timestampMs = i * 1_000L,
+                    levelPercent = 60,
+                    voltageMv = 3_900,
+                    currentUa = -500_000L,
+                    powerMw = -1_950,
+                    tempDeciC = 320,
+                    statusName = "DISCHARGING",
+                    isScreenOn = true,
+                    resolutionTier = 0,
+                )
+            }
+            telemetryDao.insertSamples(batch)
+        }
+        assertEquals(total, telemetryDao.countAll())
+
+        val allIds = telemetryDao.getRawSamplesOlderThan(olderThanMs = Long.MAX_VALUE, limit = 50_000).map { it.id }
+        assertEquals(total, allIds.size)
+
+        telemetryDao.replaceSamples(
+            newRows = emptyList(),
+            oldIds = allIds,
+        )
+        assertEquals(0, telemetryDao.countAll())
+    }
+
+    @Test
     fun `migration 1 to 2 preserves existing usage rows and applies default v2 columns`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "migration_test.db"

@@ -10,6 +10,7 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TelemetryWriteBufferTest {
@@ -73,5 +74,31 @@ class TelemetryWriteBufferTest {
 
         buffer.append(snapshot(ts = changeBase + 12_000L, level = 58), forceFlush = false)
         assertEquals(12, persisted.size)
+    }
+
+    @Test
+    fun `failed persist re-queues samples cleanly and succeeds on subsequent flush`() = runTest {
+        var shouldFail = true
+        val persisted = mutableListOf<TelemetrySample>()
+        val repo = mockk<BatteryTelemetryRepository>(relaxed = true) {
+            coEvery { persistSamples(any()) } answers {
+                if (shouldFail) {
+                    throw IllegalStateException("Disk full")
+                }
+                persisted += firstArg<List<TelemetrySample>>()
+            }
+        }
+        val buffer = TelemetryWriteBuffer(repo)
+        val t0 = System.currentTimeMillis()
+
+        val firstThrew = runCatching {
+            buffer.append(snapshot(ts = t0, level = 80), forceFlush = true)
+        }.isFailure
+        assertTrue(firstThrew)
+        assertEquals(0, persisted.size)
+
+        shouldFail = false
+        buffer.append(snapshot(ts = t0 + 5_000L, level = 79), forceFlush = true)
+        assertEquals(listOf(t0, t0 + 5_000L), persisted.map { it.timestampMs })
     }
 }
