@@ -24,6 +24,13 @@ captures/
 *.jks
 *.keystore
 !debug.keystore
+keystore.properties
+*.pepk
+
+# Release binaries & internal audit notes
+*.apk
+*.aab
+CELLSENSE_AUDIT*.md
 
 # Roborazzi comparison diffs
 **/*_compare.png

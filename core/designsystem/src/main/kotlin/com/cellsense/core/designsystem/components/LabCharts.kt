@@ -6,8 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +18,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cellsense.core.designsystem.theme.CellSenseMotion
@@ -148,13 +152,24 @@ fun LabLineChart(
         yMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f
     }
 
-    val interactionModifier = if (onPointScrubbed != null && points.isNotEmpty()) {
+    val latestPoints = rememberUpdatedState(points)
+    val latestSelectedIndex = rememberUpdatedState(selectedIndex)
+    val latestOnPointScrubbed = rememberUpdatedState(onPointScrubbed)
+    val plotBoundsState = rememberUpdatedState { canvasWidth: Float, d: Density ->
+        val axisPadPx = with(d) { 8.dp.toPx() }
+        val edgePadPx = with(d) { 8.dp.toPx() }
+        val plotLeft = resolvePlotLeft(yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx)
+        val plotRight = resolvePlotRight(canvasWidth, yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx, plotLeft)
+        plotLeft to plotRight
+    }
+
+    val interactionModifier = if (onPointScrubbed != null) {
         Modifier.chartScrubPointerInput(
-            points = points,
-            selectedIndex = selectedIndex,
-            yAxisPosition = yAxisPosition,
-            maxYLabelWidthPx = maxYLabelWidthPx,
-            onPointScrubbed = onPointScrubbed,
+            pointsState = latestPoints,
+            selectedIndexState = latestSelectedIndex,
+            plotBoundsState = plotBoundsState,
+            onScrubState = latestOnPointScrubbed,
+            toggleOnSameTap = true,
         )
     } else {
         Modifier
@@ -370,30 +385,24 @@ fun DualAxisProfileChart(
     val leftWidth = remember(leftMeasured) { leftMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f }
     val rightWidth = remember(rightMeasured) { rightMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f }
 
-    val pointerMod = if (onPointScrubbed != null && primaryPoints.isNotEmpty()) {
-        Modifier
-            .pointerInput(primaryPoints, selectedIndex, leftWidth, rightWidth) {
-                val axisPad = 8.dp.toPx()
-                val plotLeft = leftWidth + axisPad
-                val plotRight = (size.width - rightWidth - axisPad).coerceAtLeast(plotLeft + 20f)
-                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
-                detectTapGestures { offset ->
-                    val frac = ((offset.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
-                    val nearest = findNearestPointIndex(primaryPoints, frac)
-                    onPointScrubbed(if (selectedIndex == nearest) null else nearest)
-                }
-            }
-            .pointerInput(primaryPoints, leftWidth, rightWidth) {
-                val axisPad = 8.dp.toPx()
-                val plotLeft = leftWidth + axisPad
-                val plotRight = (size.width - rightWidth - axisPad).coerceAtLeast(plotLeft + 20f)
-                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    val frac = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
-                    onPointScrubbed(findNearestPointIndex(primaryPoints, frac))
-                }
-            }
+    val latestPrimaryPoints = rememberUpdatedState(primaryPoints)
+    val latestSelectedIndex = rememberUpdatedState(selectedIndex)
+    val latestOnPointScrubbed = rememberUpdatedState(onPointScrubbed)
+    val plotBoundsState = rememberUpdatedState { canvasWidth: Float, d: Density ->
+        val axisPad = with(d) { 8.dp.toPx() }
+        val plotLeft = leftWidth + axisPad
+        val plotRight = (canvasWidth - rightWidth - axisPad).coerceAtLeast(plotLeft + 20f)
+        plotLeft to plotRight
+    }
+
+    val pointerMod = if (onPointScrubbed != null) {
+        Modifier.chartScrubPointerInput(
+            pointsState = latestPrimaryPoints,
+            selectedIndexState = latestSelectedIndex,
+            plotBoundsState = plotBoundsState,
+            onScrubState = latestOnPointScrubbed,
+            toggleOnSameTap = true,
+        )
     } else {
         Modifier
     }
@@ -524,33 +533,30 @@ fun HistoryBandChart(
     }
     val maxYWidth = remember(yMeasured) { yMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f }
 
+    val latestPoints = rememberUpdatedState(points)
+    val latestSelectedIndex = rememberUpdatedState(selectedIndex)
+    val latestOnPointSelected = rememberUpdatedState<((Int?) -> Unit)?> { idx ->
+        if (idx != null) onPointSelected(idx)
+    }
+    val plotBoundsState = rememberUpdatedState { canvasWidth: Float, d: Density ->
+        val axisPad = with(d) { 8.dp.toPx() }
+        val plotLeft = maxYWidth + axisPad
+        val plotRight = (canvasWidth - with(d) { 4.dp.toPx() }).coerceAtLeast(plotLeft + 20f)
+        plotLeft to plotRight
+    }
+    val pointerMod = Modifier.chartScrubPointerInput(
+        pointsState = latestPoints,
+        selectedIndexState = latestSelectedIndex,
+        plotBoundsState = plotBoundsState,
+        onScrubState = latestOnPointSelected,
+        toggleOnSameTap = false,
+    )
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(chartHeight)
-            .pointerInput(points, maxYWidth) {
-                val axisPad = 8.dp.toPx()
-                val plotLeft = maxYWidth + axisPad
-                val plotRight = (size.width - 4.dp.toPx()).coerceAtLeast(plotLeft + 20f)
-                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
-                detectTapGestures { offset ->
-                    if (points.isEmpty()) return@detectTapGestures
-                    val frac = ((offset.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
-                    onPointSelected(findNearestPointIndex(points, frac))
-                }
-            }
-            .pointerInput(points, maxYWidth) {
-                val axisPad = 8.dp.toPx()
-                val plotLeft = maxYWidth + axisPad
-                val plotRight = (size.width - 4.dp.toPx()).coerceAtLeast(plotLeft + 20f)
-                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
-                detectHorizontalDragGestures { change, _ ->
-                    if (points.isEmpty()) return@detectHorizontalDragGestures
-                    change.consume()
-                    val frac = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
-                    onPointSelected(findNearestPointIndex(points, frac))
-                }
-            }
+            .then(pointerMod)
             .semantics { contentDescription = accessibilityLabel },
     ) {
         val axisPad = with(density) { 8.dp.toPx() }
@@ -684,13 +690,24 @@ fun SteppedAreaChart(
     }
     val maxYWidth = remember(yMeasured) { yMeasured.maxOfOrNull { it.size.width }?.toFloat() ?: 0f }
 
-    val pointerMod = if (onPointScrubbed != null && points.isNotEmpty()) {
+    val latestPoints = rememberUpdatedState(points)
+    val latestSelectedIndex = rememberUpdatedState(selectedIndex)
+    val latestOnPointScrubbed = rememberUpdatedState(onPointScrubbed)
+    val plotBoundsState = rememberUpdatedState { canvasWidth: Float, d: Density ->
+        val axisPad = with(d) { 8.dp.toPx() }
+        val edgePad = with(d) { 8.dp.toPx() }
+        val plotLeft = resolvePlotLeft(ChartAxisPosition.LEFT, maxYWidth, axisPad, edgePad)
+        val plotRight = (canvasWidth - edgePad).coerceAtLeast(plotLeft + 20f)
+        plotLeft to plotRight
+    }
+
+    val pointerMod = if (onPointScrubbed != null) {
         Modifier.chartScrubPointerInput(
-            points = points,
-            selectedIndex = selectedIndex,
-            yAxisPosition = ChartAxisPosition.LEFT,
-            maxYLabelWidthPx = maxYWidth,
-            onPointScrubbed = onPointScrubbed,
+            pointsState = latestPoints,
+            selectedIndexState = latestSelectedIndex,
+            plotBoundsState = plotBoundsState,
+            onScrubState = latestOnPointScrubbed,
+            toggleOnSameTap = true,
         )
     } else {
         Modifier
@@ -1000,34 +1017,86 @@ fun ThermalZoneScaleBar(
 }
 
 private fun Modifier.chartScrubPointerInput(
-    points: ImmutableList<ChartPoint>,
-    selectedIndex: Int?,
-    yAxisPosition: ChartAxisPosition,
-    maxYLabelWidthPx: Float,
-    onPointScrubbed: (Int?) -> Unit,
+    pointsState: State<ImmutableList<ChartPoint>>,
+    selectedIndexState: State<Int?>,
+    plotBoundsState: State<(canvasWidth: Float, density: Density) -> Pair<Float, Float>>,
+    onScrubState: State<((Int?) -> Unit)?>,
+    toggleOnSameTap: Boolean = true,
 ): Modifier = this
-    .pointerInput(points, selectedIndex, yAxisPosition, maxYLabelWidthPx) {
-        val axisPadPx = 8.dp.toPx()
-        val edgePadPx = 8.dp.toPx()
-        val plotLeft = resolvePlotLeft(yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx)
-        val plotRight = resolvePlotRight(size.width.toFloat(), yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx, plotLeft)
-        val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
-        detectTapGestures { offset ->
-            val fraction = ((offset.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
-            val nearest = findNearestPointIndex(points, fraction)
-            onPointScrubbed(if (selectedIndex == nearest) null else nearest)
-        }
-    }
-    .pointerInput(points, yAxisPosition, maxYLabelWidthPx) {
-        val axisPadPx = 8.dp.toPx()
-        val edgePadPx = 8.dp.toPx()
-        val plotLeft = resolvePlotLeft(yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx)
-        val plotRight = resolvePlotRight(size.width.toFloat(), yAxisPosition, maxYLabelWidthPx, axisPadPx, edgePadPx, plotLeft)
-        val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
-        detectHorizontalDragGestures { change, _ ->
-            change.consume()
-            val fraction = ((change.position.x - plotLeft) / plotSpan).coerceIn(0f, 1f)
-            onPointScrubbed(findNearestPointIndex(points, fraction))
+    .systemGestureExclusion()
+    .pointerInput(Unit) {
+        val touchSlop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (onScrubState.value == null || pointsState.value.isEmpty()) return@awaitEachGesture
+
+            fun indexAtX(x: Float): Int? {
+                val pts = pointsState.value
+                if (pts.isEmpty()) return null
+                val (plotLeft, plotRight) = plotBoundsState.value(size.width.toFloat(), this@pointerInput)
+                val plotSpan = (plotRight - plotLeft).coerceAtLeast(1f)
+                val fraction = ((x - plotLeft) / plotSpan).coerceIn(0f, 1f)
+                return findNearestPointIndex(pts, fraction)
+            }
+
+            val pointerId = down.id
+            var isDraggingHorizontally = false
+            var isCancelled = false
+            var lastNotifiedIndex: Int? = null
+
+            // Fase 1: Bedakan tap, scrub horizontal, atau scroll vertikal halaman
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == pointerId }
+                if (change == null || change.isConsumed) {
+                    isCancelled = true
+                    break
+                }
+                if (!change.pressed) {
+                    change.consume()
+                    break
+                }
+                val dx = change.position.x - down.position.x
+                val dy = change.position.y - down.position.y
+                if (abs(dx) > touchSlop && abs(dx) >= abs(dy)) {
+                    isDraggingHorizontally = true
+                    change.consume()
+                    indexAtX(change.position.x)?.let { idx ->
+                        lastNotifiedIndex = idx
+                        onScrubState.value?.invoke(idx)
+                    }
+                    break
+                } else if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                    // Biarkan verticalScroll induk yang mengambil alih
+                    isCancelled = true
+                    break
+                }
+            }
+
+            if (isDraggingHorizontally) {
+                // Fase 2: Kunci scrub horizontal mulus sampai jari diangkat
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                    if (!change.pressed) {
+                        change.consume()
+                        break
+                    }
+                    change.consume()
+                    indexAtX(change.position.x)?.let { idx ->
+                        if (idx != lastNotifiedIndex) {
+                            lastNotifiedIndex = idx
+                            onScrubState.value?.invoke(idx)
+                        }
+                    }
+                }
+            } else if (!isCancelled) {
+                indexAtX(down.position.x)?.let { nearest ->
+                    val currentSelected = selectedIndexState.value
+                    val next = if (toggleOnSameTap && currentSelected == nearest) null else nearest
+                    onScrubState.value?.invoke(next)
+                }
+            }
         }
     }
 
