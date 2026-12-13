@@ -2,6 +2,8 @@
 
 **Offline-first Android battery telemetry, power analytics, and health monitoring built with Jetpack Compose & Clean Architecture.**
 
+<img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" width="88" alt="CellSense Logo" />
+
 [English](#english) | [Bahasa Indonesia](#bahasa-indonesia)
 
 ---
