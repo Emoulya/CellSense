@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.TelemetryMonitorController
 import com.cellsense.core.model.BatteryHealthTier
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
@@ -13,6 +14,8 @@ import com.cellsense.core.model.PluggedType
 import com.cellsense.core.model.ThermalCondition
 import com.cellsense.core.model.TimeRange
 import com.cellsense.core.model.UserPreferences
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +29,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,12 +91,17 @@ class HomeViewModelTest {
         }
         val settingsRepo = mockk<SettingsRepository> {
             every { userPreferences } returns flowOf(UserPreferences())
+            every { hasDismissedBatteryOptimizationAlert } returns flowOf(false)
+        }
+        val monitorController = mockk<TelemetryMonitorController>(relaxed = true) {
+            every { isIgnoringBatteryOptimizations() } returns true
         }
 
         val viewModel = HomeViewModel(
             telemetryRepository = telemetryRepo,
             settingsRepository = settingsRepo,
             sessionRepository = sessionRepo,
+            monitorController = monitorController,
             defaultDispatcher = testDispatcher,
         )
 
@@ -161,12 +170,17 @@ class HomeViewModelTest {
             }
             val settingsRepo = mockk<SettingsRepository> {
                 every { userPreferences } returns flowOf(UserPreferences())
+                every { hasDismissedBatteryOptimizationAlert } returns flowOf(false)
+            }
+            val monitorController = mockk<TelemetryMonitorController>(relaxed = true) {
+                every { isIgnoringBatteryOptimizations() } returns true
             }
 
             val viewModel = HomeViewModel(
                 telemetryRepository = telemetryRepo,
                 settingsRepository = settingsRepo,
                 sessionRepository = sessionRepo,
+                monitorController = monitorController,
                 defaultDispatcher = testDispatcher,
             )
 
@@ -177,6 +191,108 @@ class HomeViewModelTest {
             assertNull(state.designCapMah)
             assertEquals(BatteryHealthTier.CALIBRATING, state.healthTier)
             assertTrue(state.needsDesignCapacitySetup)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `battery optimization alert reacts to monitor state, dismiss action, and resume refresh`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val prefsFlow = MutableStateFlow(UserPreferences(isBackgroundMonitorEnabled = true))
+            val dismissedFlow = MutableStateFlow(false)
+            var ignoringBatteryOpt = false
+
+            val snapshot = BatterySnapshot(
+                timestampMs = 100_000L,
+                levelPercent = 65,
+                voltageMv = 3_950,
+                rawCurrentUa = -500_000L,
+                normalizedCurrentUa = -500_000L,
+                powerMw = -1_975,
+                tempDeciC = 320,
+                chargeCounterUah = 2_800_000L,
+                energyCounterNwh = 0L,
+                status = ChargeStatus.DISCHARGING,
+                pluggedType = PluggedType.NONE,
+                healthCondition = ThermalCondition.GOOD,
+                technology = "Li-poly",
+                hardwareCycleCount = null,
+                systemChargeTimeRemainingMs = null,
+                isScreenOn = true,
+            )
+            val telemetryRepo = mockk<BatteryTelemetryRepository> {
+                every { liveSnapshot } returns MutableStateFlow(snapshot)
+                every { currentSnapshot } returns null
+                every { getRecentRingSamples(any()) } returns emptyList()
+                every { observeSamples(TimeRange.SIX_HOURS) } returns flowOf(emptyList())
+            }
+            val sessionRepo = mockk<SessionRepository> {
+                every { observeLatestChargingSession() } returns flowOf(null)
+                every { observeLatestDischargeSession() } returns flowOf(null)
+                every { observeRecentCompletedDischarges() } returns flowOf(emptyList())
+                every { observeHealthSummary() } returns flowOf(
+                    HealthSummary(
+                        estimatedCapacityMah = 4_500,
+                        designCapacityMah = 5_000,
+                        healthPercent = 90,
+                        tier = BatteryHealthTier.GOOD,
+                        chargeCycles = 12,
+                        measuredAtPct = 65,
+                        lastMeasuredTimeMs = 90_000L,
+                        validSessionCount = 2,
+                        reportedCondition = ThermalCondition.GOOD,
+                        historyTrend = emptyList(),
+                    ),
+                )
+            }
+            val settingsRepo = mockk<SettingsRepository> {
+                every { userPreferences } returns prefsFlow
+                every { hasDismissedBatteryOptimizationAlert } returns dismissedFlow
+                coEvery { setBatteryOptimizationAlertDismissed(any()) } answers {
+                    dismissedFlow.value = firstArg()
+                }
+            }
+            val monitorController = mockk<TelemetryMonitorController>(relaxed = true) {
+                every { isIgnoringBatteryOptimizations() } answers { ignoringBatteryOpt }
+            }
+
+            val viewModel = HomeViewModel(
+                telemetryRepository = telemetryRepo,
+                settingsRepository = settingsRepo,
+                sessionRepository = sessionRepo,
+                monitorController = monitorController,
+                defaultDispatcher = testDispatcher,
+            )
+
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            testScheduler.advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.showBatteryOptimizationAlert)
+            assertFalse(viewModel.uiState.value.isIgnoringBatteryOptimizations)
+
+            // Disabling background monitoring hides alert
+            prefsFlow.value = UserPreferences(isBackgroundMonitorEnabled = false)
+            testScheduler.advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.showBatteryOptimizationAlert)
+
+            // Re-enabling shows alert again, then dismissing hides it
+            prefsFlow.value = UserPreferences(isBackgroundMonitorEnabled = true)
+            testScheduler.advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.showBatteryOptimizationAlert)
+
+            viewModel.dismissBatteryOptimizationAlert()
+            testScheduler.advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.showBatteryOptimizationAlert)
+
+            // When OS restriction is lifted on resume, dismiss flag resets
+            ignoringBatteryOpt = true
+            viewModel.refreshBatteryOptimizationStatus()
+            testScheduler.advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.isIgnoringBatteryOptimizations)
+            assertFalse(viewModel.uiState.value.showBatteryOptimizationAlert)
+            coVerify { settingsRepo.setBatteryOptimizationAlertDismissed(false) }
         } finally {
             Dispatchers.resetMain()
         }

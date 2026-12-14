@@ -43,6 +43,8 @@ interface ForegroundAppSource {
 interface TelemetryMonitorController {
     fun setUiActive(isActive: Boolean)
     fun syncMonitoringPreference(enabled: Boolean)
+    fun isIgnoringBatteryOptimizations(): Boolean = true
+    fun hasNotificationPermission(): Boolean = true
 }
 
 interface BatteryTelemetryRepository {
@@ -91,7 +93,9 @@ interface UsageRepository {
 interface SettingsRepository {
     val userPreferences: Flow<UserPreferences>
     val hasRequestedNotificationPermission: Flow<Boolean>
+    val hasDismissedBatteryOptimizationAlert: Flow<Boolean>
     suspend fun markNotificationPermissionRequested()
+    suspend fun setBatteryOptimizationAlertDismissed(dismissed: Boolean)
     suspend fun setLanguage(language: AppLanguage)
     suspend fun setTemperatureUnit(unit: TemperatureUnit)
     suspend fun setTheme(theme: ThemePreference)

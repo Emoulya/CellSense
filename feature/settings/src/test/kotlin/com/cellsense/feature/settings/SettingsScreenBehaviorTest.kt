@@ -75,4 +75,40 @@ class SettingsScreenBehaviorTest {
         composeRule.onNodeWithText("Clear charge history?").assertDoesNotExist()
         assertEquals(0, clearedCalls)
     }
+
+    @Test
+    fun `telemetry and access shows battery optimization and notification statuses and handles clicks`() {
+        var batteryClicks = 0
+        var notificationClicks = 0
+        composeRule.setContent {
+            CellSenseTheme(themeMode = CellSenseThemeMode.DARK, reducedMotionOverride = true) {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        preferences = UserPreferences(),
+                        hasUsagePermission = true,
+                        isIgnoringBatteryOptimizations = false,
+                        hasNotificationPermission = false,
+                    ),
+                    onSelectLanguage = {},
+                    onSelectTemperatureUnit = {},
+                    onSelectTheme = {},
+                    onToggleBackgroundMonitor = {},
+                    onSetDesignCapacityOverride = {},
+                    onSelectDualCellMultiplier = {},
+                    onSelectCurrentScaleMode = {},
+                    onSelectCurrentPolarityMode = {},
+                    onBatteryOptimizationClick = { batteryClicks += 1 },
+                    onNotificationPermissionClick = { notificationClicks += 1 },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Background battery").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Configure").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Notification permission").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Allow").assertIsDisplayed().performClick()
+
+        assertEquals(1, batteryClicks)
+        assertEquals(1, notificationClicks)
+    }
 }

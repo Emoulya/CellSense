@@ -13,6 +13,8 @@ import kotlinx.collections.immutable.persistentListOf
 @Immutable
 data class HomeUiState(
     val isLoading: Boolean = true,
+    val showBatteryOptimizationAlert: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = true,
     val levelPercent: Int = 0,
     val status: ChargeStatus = ChargeStatus.UNKNOWN,
     val isCharging: Boolean = false,

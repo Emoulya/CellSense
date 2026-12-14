@@ -1,8 +1,5 @@
 package com.cellsense.feature.usage
 
-import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -60,6 +57,7 @@ import com.cellsense.core.model.UsageBucketKind
 import com.cellsense.core.model.UsageSortMode
 import com.cellsense.core.ui.accessibility.sectionHeading
 import com.cellsense.core.ui.format.TelemetryFormatters
+import com.cellsense.core.ui.system.SystemPermissionNavigator
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -99,7 +97,7 @@ fun UsageRoute(
         onSelectSortMode = viewModel::selectSortMode,
         onSelectPeriodScope = viewModel::selectPeriodScope,
         onToggleShowAll = viewModel::toggleShowAllApps,
-        onGrantUsageAccessClick = { openUsageAccessSettings(context) },
+        onGrantUsageAccessClick = { SystemPermissionNavigator.openUsageAccessSettings(context) },
         onAppClick = { row -> onOpenAppDetail(row, state.selectedEpochDay) },
         ioDispatcher = viewModel.ioDispatcher,
         modifier = modifier,
@@ -659,18 +657,6 @@ private fun AppUsageBreakdownCard(
                 )
             }
         }
-    }
-}
-
-private fun openUsageAccessSettings(context: Context) {
-    val usageIntent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching { context.startActivity(usageIntent) }.onFailure {
-        val fallback = Intent(Settings.ACTION_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(fallback)
     }
 }
 

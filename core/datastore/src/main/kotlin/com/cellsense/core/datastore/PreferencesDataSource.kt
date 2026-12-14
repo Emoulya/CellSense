@@ -41,6 +41,7 @@ class PreferencesDataSource @Inject constructor(
         val ACCUMULATED_CHARGED_MAH = doublePreferencesKey("accumulated_charged_mah")
         val CYCLES_SEEDED = booleanPreferencesKey("cycles_seeded_from_db")
         val NOTIFICATION_PERMISSION_REQUESTED = booleanPreferencesKey("notification_permission_requested")
+        val BATTERY_OPT_ALERT_DISMISSED = booleanPreferencesKey("battery_opt_alert_dismissed")
     }
 
     private val safePreferencesFlow: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -99,6 +100,10 @@ class PreferencesDataSource @Inject constructor(
         prefs[Keys.NOTIFICATION_PERMISSION_REQUESTED] == true
     }
 
+    val hasDismissedBatteryOptimizationAlert: Flow<Boolean> = safePreferencesFlow.map { prefs ->
+        prefs[Keys.BATTERY_OPT_ALERT_DISMISSED] == true
+    }
+
     suspend fun setLanguage(language: AppLanguage) {
         safeEdit { it[Keys.LANGUAGE] = language.name }
     }
@@ -152,6 +157,10 @@ class PreferencesDataSource @Inject constructor(
 
     suspend fun markNotificationPermissionRequested() {
         safeEdit { it[Keys.NOTIFICATION_PERMISSION_REQUESTED] = true }
+    }
+
+    suspend fun setBatteryOptimizationAlertDismissed(dismissed: Boolean) {
+        safeEdit { it[Keys.BATTERY_OPT_ALERT_DISMISSED] = dismissed }
     }
 
     suspend fun seedAccumulatedChargedMahIfNeeded(historicalClosedMah: Double) {

@@ -2,6 +2,7 @@ package com.cellsense.feature.settings
 
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.TelemetryMonitorController
 import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.model.AppLanguage
 import com.cellsense.core.model.CurrentPolarityMode
@@ -77,14 +78,21 @@ class SettingsViewModelTest {
             }
 
             var usageGranted = false
+            var batteryOptIgnored = false
+            var notifGranted = false
             val usageRepo = mockk<UsageRepository> {
                 every { hasUsageAccessPermission() } answers { usageGranted }
+            }
+            val monitorController = mockk<TelemetryMonitorController>(relaxed = true) {
+                every { isIgnoringBatteryOptimizations() } answers { batteryOptIgnored }
+                every { hasNotificationPermission() } answers { notifGranted }
             }
 
             val viewModel = SettingsViewModel(
                 settingsRepository = repo,
                 sessionRepository = sessionRepo,
                 usageRepository = usageRepo,
+                monitorController = monitorController,
                 defaultDispatcher = testDispatcher,
             )
 
@@ -93,9 +101,13 @@ class SettingsViewModelTest {
             assertEquals(AppLanguage.ENGLISH, viewModel.uiState.value.preferences.language)
             assertEquals(4, viewModel.uiState.value.chargeSessionCount)
             assertFalse(viewModel.uiState.value.hasUsagePermission)
+            assertFalse(viewModel.uiState.value.isIgnoringBatteryOptimizations)
+            assertFalse(viewModel.uiState.value.hasNotificationPermission)
 
             usageGranted = true
-            viewModel.refreshUsagePermission()
+            batteryOptIgnored = true
+            notifGranted = true
+            viewModel.refreshPermissions()
             viewModel.selectLanguage(AppLanguage.INDONESIAN)
             viewModel.selectTemperatureUnit(TemperatureUnit.FAHRENHEIT)
             viewModel.selectTheme(ThemePreference.DARK)
@@ -108,6 +120,8 @@ class SettingsViewModelTest {
 
             val updated = viewModel.uiState.value.preferences
             assertTrue(viewModel.uiState.value.hasUsagePermission)
+            assertTrue(viewModel.uiState.value.isIgnoringBatteryOptimizations)
+            assertTrue(viewModel.uiState.value.hasNotificationPermission)
             assertEquals(AppLanguage.INDONESIAN, updated.language)
             assertEquals(TemperatureUnit.FAHRENHEIT, updated.temperatureUnit)
             assertEquals(ThemePreference.DARK, updated.theme)

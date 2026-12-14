@@ -1,10 +1,11 @@
 package com.cellsense.feature.settings
 
+import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +68,7 @@ import com.cellsense.core.model.ThemePreference
 import com.cellsense.core.model.UserPreferences
 import com.cellsense.core.ui.accessibility.sectionHeading
 import com.cellsense.core.ui.format.TelemetryFormatters
+import com.cellsense.core.ui.system.SystemPermissionNavigator
 import com.cellsense.core.ui.R as UiR
 
 @Composable
@@ -82,6 +84,15 @@ fun SettingsRoute(
     val colors = CellSenseTheme.colors
     val context = LocalContext.current
     val resolvedVersionName = remember(context) { resolveAppVersionName(context) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.refreshPermissions()
+        if (!granted) {
+            SystemPermissionNavigator.openNotificationSettings(context)
+        }
+    }
 
     LaunchedEffect(state.pendingClearedMessage) {
         if (state.pendingClearedMessage) {
@@ -102,7 +113,21 @@ fun SettingsRoute(
             onSelectCurrentScaleMode = viewModel::selectCurrentScaleMode,
             onSelectCurrentPolarityMode = viewModel::selectCurrentPolarityMode,
             onClearChargeHistory = viewModel::clearChargeHistory,
-            onRefreshUsagePermission = viewModel::refreshUsagePermission,
+            onRefreshPermissions = viewModel::refreshPermissions,
+            onUsageAccessClick = { SystemPermissionNavigator.openUsageAccessSettings(context) },
+            onBatteryOptimizationClick = {
+                SystemPermissionNavigator.openBatteryOptimizationSettings(
+                    context = context,
+                    currentlyIgnoring = state.isIgnoringBatteryOptimizations,
+                )
+            },
+            onNotificationPermissionClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.hasNotificationPermission) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    SystemPermissionNavigator.openNotificationSettings(context)
+                }
+            },
             versionName = resolvedVersionName,
         )
         SnackbarHost(
@@ -133,8 +158,13 @@ fun SettingsScreen(
     onSelectCurrentPolarityMode: (CurrentPolarityMode) -> Unit,
     onClearChargeHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
-    onRefreshUsagePermission: () -> Unit = {},
+    onRefreshPermissions: () -> Unit = {},
+    onUsageAccessClick: (() -> Unit)? = null,
+    onBatteryOptimizationClick: (() -> Unit)? = null,
+    onNotificationPermissionClick: (() -> Unit)? = null,
     hasUsagePermissionOverride: Boolean? = null,
+    isIgnoringBatteryOptOverride: Boolean? = null,
+    hasNotificationPermissionOverride: Boolean? = null,
     versionName: String = "1.0.0",
 ) {
     val colors = CellSenseTheme.colors
@@ -147,17 +177,17 @@ fun SettingsScreen(
     var showCapacityDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     val usageGranted = hasUsagePermissionOverride ?: state.hasUsagePermission
+    val batteryOptIgnored = isIgnoringBatteryOptOverride ?: state.isIgnoringBatteryOptimizations
+    val notificationGranted = hasNotificationPermissionOverride ?: state.hasNotificationPermission
 
-    if (hasUsagePermissionOverride == null) {
-        DisposableEffect(lifecycleOwner, onRefreshUsagePermission) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    onRefreshUsagePermission()
-                }
+    DisposableEffect(lifecycleOwner, onRefreshPermissions) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onRefreshPermissions()
             }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val langLabels = mapOf(
@@ -317,13 +347,46 @@ fun SettingsScreen(
                 caption = stringResource(UiR.string.settings_usage_access_caption),
                 trailingIcon = CellSenseIcons.AutoMirrored.Outlined.KeyboardArrowRight,
                 onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            },
+                    onUsageAccessClick?.invoke() ?: SystemPermissionNavigator.openUsageAccessSettings(context)
+                },
+            )
+            LabOutlineDivider()
+            LabKeyValueRow(
+                label = stringResource(UiR.string.settings_battery_opt_title),
+                value = stringResource(
+                    if (batteryOptIgnored) {
+                        UiR.string.settings_battery_opt_unrestricted
+                    } else {
+                        UiR.string.settings_battery_opt_restricted
+                    },
+                ),
+                valueColor = if (batteryOptIgnored) colors.positive else colors.discharge,
+                caption = stringResource(UiR.string.settings_battery_opt_caption),
+                trailingIcon = CellSenseIcons.AutoMirrored.Outlined.KeyboardArrowRight,
+                onClick = {
+                    onBatteryOptimizationClick?.invoke()
+                        ?: SystemPermissionNavigator.openBatteryOptimizationSettings(
+                            context = context,
+                            currentlyIgnoring = batteryOptIgnored,
                         )
-                    }
+                },
+            )
+            LabOutlineDivider()
+            LabKeyValueRow(
+                label = stringResource(UiR.string.settings_notification_permission_title),
+                value = stringResource(
+                    if (notificationGranted) {
+                        UiR.string.settings_notification_permission_granted
+                    } else {
+                        UiR.string.settings_notification_permission_required
+                    },
+                ),
+                valueColor = if (notificationGranted) colors.positive else colors.discharge,
+                caption = stringResource(UiR.string.settings_notification_permission_caption),
+                trailingIcon = CellSenseIcons.AutoMirrored.Outlined.KeyboardArrowRight,
+                onClick = {
+                    onNotificationPermissionClick?.invoke()
+                        ?: SystemPermissionNavigator.openNotificationSettings(context)
                 },
             )
         }

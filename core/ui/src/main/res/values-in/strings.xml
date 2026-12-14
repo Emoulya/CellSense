@@ -325,6 +325,18 @@
     <string name="settings_usage_access_caption">Diperlukan untuk atribusi baterai per aplikasi</string>
     <string name="settings_usage_access_granted">Aktif</string>
     <string name="settings_usage_access_required">Izinkan</string>
+    <string name="settings_battery_opt_title">Baterai latar belakang</string>
+    <string name="settings_battery_opt_caption">Atur ke Tanpa pembatasan agar perekaman tetap berjalan saat layar mati</string>
+    <string name="settings_battery_opt_unrestricted">Tanpa pembatasan</string>
+    <string name="settings_battery_opt_restricted">Atur</string>
+    <string name="settings_notification_permission_title">Izin notifikasi</string>
+    <string name="settings_notification_permission_caption">Menjaga status telemetri baterai tetap aktif di latar belakang</string>
+    <string name="settings_notification_permission_granted">Diizinkan</string>
+    <string name="settings_notification_permission_required">Izinkan</string>
+    <string name="home_battery_opt_alert_title">Izin baterai tanpa pembatasan disarankan</string>
+    <string name="home_battery_opt_alert_body">Penghemat baterai sistem dapat menghentikan pencatatan latar belakang saat layar mati. Atur CellSense ke Tanpa pembatasan agar sesi dan kesehatan baterai tercatat utuh.</string>
+    <string name="home_battery_opt_alert_action">Atur sekarang</string>
+    <string name="home_battery_opt_alert_dismiss">Nanti</string>
     <string name="settings_design_capacity">Kapasitas desain (mAh)</string>
     <string name="settings_design_capacity_caption" formatted="false">Acuan 100% untuk kesehatan dan siklus</string>
     <string name="settings_dual_cell">Pengali dual-cell</string>

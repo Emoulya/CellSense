@@ -26,9 +26,15 @@ class DefaultSettingsRepository @Inject constructor(
     override val userPreferences: Flow<UserPreferences> = preferencesDataSource.userPreferences
     override val hasRequestedNotificationPermission: Flow<Boolean> =
         preferencesDataSource.hasRequestedNotificationPermission
+    override val hasDismissedBatteryOptimizationAlert: Flow<Boolean> =
+        preferencesDataSource.hasDismissedBatteryOptimizationAlert
 
     override suspend fun markNotificationPermissionRequested() = withContext(ioDispatcher) {
         preferencesDataSource.markNotificationPermissionRequested()
+    }
+
+    override suspend fun setBatteryOptimizationAlertDismissed(dismissed: Boolean) = withContext(ioDispatcher) {
+        preferencesDataSource.setBatteryOptimizationAlertDismissed(dismissed)
     }
 
     override suspend fun setLanguage(language: AppLanguage) = withContext(ioDispatcher) {
@@ -45,6 +51,9 @@ class DefaultSettingsRepository @Inject constructor(
 
     override suspend fun setBackgroundMonitorEnabled(enabled: Boolean) = withContext(ioDispatcher) {
         preferencesDataSource.setBackgroundMonitorEnabled(enabled)
+        if (enabled) {
+            preferencesDataSource.setBatteryOptimizationAlertDismissed(false)
+        }
         monitorController.syncMonitoringPreference(enabled)
     }
 

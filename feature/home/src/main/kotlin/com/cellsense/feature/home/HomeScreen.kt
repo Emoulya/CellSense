@@ -1,5 +1,6 @@
 package com.cellsense.feature.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,9 +22,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import com.cellsense.core.designsystem.icons.CellSenseIcons
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,11 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cellsense.core.designsystem.components.ChartAreaFillStyle
 import com.cellsense.core.designsystem.components.ChartAxisPosition
@@ -58,6 +68,7 @@ import com.cellsense.core.model.DrainTier
 import com.cellsense.core.model.SpeedTier
 import com.cellsense.core.ui.accessibility.sectionHeading
 import com.cellsense.core.ui.format.TelemetryFormatters
+import com.cellsense.core.ui.system.SystemPermissionNavigator
 import kotlinx.collections.immutable.persistentListOf
 import kotlin.math.roundToInt
 import com.cellsense.core.ui.R as UiR
@@ -75,6 +86,17 @@ fun HomeRoute(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshBatteryOptimizationStatus()
+    }
+
+    LaunchedEffect(isVisible) {
+        if (isVisible) {
+            viewModel.refreshBatteryOptimizationStatus()
+        }
+    }
 
     HomeScreen(
         state = state,
@@ -88,6 +110,13 @@ fun HomeRoute(
         onWattageClick = onOpenWattage,
         onDischargeClick = onOpenDischarge,
         onHealthClick = onOpenHealth,
+        onConfigureBatteryOptimizationClick = {
+            SystemPermissionNavigator.openBatteryOptimizationSettings(
+                context = context,
+                currentlyIgnoring = state.isIgnoringBatteryOptimizations,
+            )
+        },
+        onDismissBatteryOptimizationAlert = viewModel::dismissBatteryOptimizationAlert,
         isVisible = isVisible,
         modifier = modifier,
     )
@@ -103,6 +132,8 @@ fun HomeScreen(
     onDischargeClick: () -> Unit,
     onHealthClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onConfigureBatteryOptimizationClick: () -> Unit = {},
+    onDismissBatteryOptimizationAlert: () -> Unit = {},
     isVisible: Boolean = true,
 ) {
     val colors = CellSenseTheme.colors
@@ -155,6 +186,13 @@ fun HomeScreen(
                 onClick = onTemperatureClick,
                 accessibilityLabel = stringResource(UiR.string.cd_open_temperature),
                 statusDotColor = thermalStatusColor,
+            )
+        }
+
+        if (state.showBatteryOptimizationAlert) {
+            BatteryOptimizationAlertCard(
+                onConfigureClick = onConfigureBatteryOptimizationClick,
+                onDismissClick = onDismissBatteryOptimizationAlert,
             )
         }
 
@@ -770,6 +808,81 @@ fun HomeScreen(
                 style = CellSenseTheme.typography.label,
                 color = colors.onSurfaceMuted,
             )
+        }
+    }
+}
+
+@Composable
+private fun BatteryOptimizationAlertCard(
+    onConfigureClick: () -> Unit,
+    onDismissClick: () -> Unit,
+) {
+    val colors = CellSenseTheme.colors
+    val spacing = CellSenseTheme.spacing
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CellSenseTheme.shapes.panel,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.discharge.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = CellSenseIcons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = colors.discharge,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(UiR.string.home_battery_opt_alert_title),
+                    style = CellSenseTheme.typography.sectionTitle,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                text = stringResource(UiR.string.home_battery_opt_alert_body),
+                style = CellSenseTheme.typography.body,
+                color = colors.onSurfaceMuted,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onConfigureClick,
+                    modifier = Modifier.defaultMinSize(minHeight = spacing.touchTarget),
+                    shape = CellSenseTheme.shapes.control,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.discharge,
+                        contentColor = colors.onDischarge,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.home_battery_opt_alert_action),
+                        style = CellSenseTheme.typography.unitStrong,
+                    )
+                }
+                TextButton(
+                    onClick = onDismissClick,
+                    modifier = Modifier.defaultMinSize(minHeight = spacing.touchTarget),
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.home_battery_opt_alert_dismiss),
+                        style = CellSenseTheme.typography.bodyStrong,
+                        color = colors.onSurfaceMuted,
+                    )
+                }
+            }
         }
     }
 }

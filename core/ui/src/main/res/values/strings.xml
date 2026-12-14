@@ -325,6 +325,18 @@
     <string name="settings_usage_access_caption">Allows per-app foreground battery attribution</string>
     <string name="settings_usage_access_granted">Granted</string>
     <string name="settings_usage_access_required">Grant</string>
+    <string name="settings_battery_opt_title">Background battery</string>
+    <string name="settings_battery_opt_caption">Set to No restrictions so monitoring continues when screen is off</string>
+    <string name="settings_battery_opt_unrestricted">No restrictions</string>
+    <string name="settings_battery_opt_restricted">Configure</string>
+    <string name="settings_notification_permission_title">Notification permission</string>
+    <string name="settings_notification_permission_caption">Keeps live battery telemetry active in the background</string>
+    <string name="settings_notification_permission_granted">Allowed</string>
+    <string name="settings_notification_permission_required">Allow</string>
+    <string name="home_battery_opt_alert_title">Unrestricted battery recommended</string>
+    <string name="home_battery_opt_alert_body">System battery saver may pause background logging when the screen is off. Set CellSense to No restrictions for complete sessions and health tracking.</string>
+    <string name="home_battery_opt_alert_action">Fix now</string>
+    <string name="home_battery_opt_alert_dismiss">Later</string>
     <string name="settings_design_capacity">Design capacity (mAh)</string>
     <string name="settings_design_capacity_caption" formatted="false">Baseline capacity for health and cycle count</string>
     <string name="settings_dual_cell">Dual-cell multiplier</string>

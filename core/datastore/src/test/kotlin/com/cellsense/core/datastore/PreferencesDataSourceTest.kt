@@ -72,4 +72,18 @@ class PreferencesDataSourceTest {
         ds.markNotificationPermissionRequested()
         assertTrue(ds.hasRequestedNotificationPermission.first())
     }
+
+    @Test
+    fun `battery optimization alert dismiss flag toggles cleanly`() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { tempFolder.newFile("battery_opt_alert.preferences_pb") },
+        )
+        val ds = PreferencesDataSource(dataStore)
+        assertFalse(ds.hasDismissedBatteryOptimizationAlert.first())
+        ds.setBatteryOptimizationAlertDismissed(true)
+        assertTrue(ds.hasDismissedBatteryOptimizationAlert.first())
+        ds.setBatteryOptimizationAlertDismissed(false)
+        assertFalse(ds.hasDismissedBatteryOptimizationAlert.first())
+    }
 }

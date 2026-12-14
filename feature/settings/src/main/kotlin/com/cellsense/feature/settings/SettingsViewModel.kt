@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.TelemetryMonitorController
 import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.model.AppLanguage
 import com.cellsense.core.model.CurrentPolarityMode
@@ -15,6 +16,8 @@ import com.cellsense.core.model.ThemePreference
 import com.cellsense.core.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +32,8 @@ data class SettingsUiState(
     val preferences: UserPreferences = UserPreferences(),
     val chargeSessionCount: Int = 0,
     val hasUsagePermission: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = true,
+    val hasNotificationPermission: Boolean = true,
     val pendingClearedMessage: Boolean = false,
 )
 
@@ -37,22 +42,26 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val sessionRepository: SessionRepository,
     private val usageRepository: UsageRepository,
+    private val monitorController: TelemetryMonitorController,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
-    private val hasUsagePermission = MutableStateFlow(usageRepository.hasUsageAccessPermission())
+    private val permissionStatus = MutableStateFlow(readPermissionStatus())
     private val pendingClearedMessage = MutableStateFlow(false)
+    private var delayedRefreshJob: Job? = null
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsRepository.userPreferences,
         sessionRepository.observeChargingSessionCount(),
-        hasUsagePermission,
+        permissionStatus,
         pendingClearedMessage,
-    ) { prefs, sessionCount, usageGranted, clearedPending ->
+    ) { prefs, sessionCount, permissions, clearedPending ->
         SettingsUiState(
             preferences = prefs,
             chargeSessionCount = sessionCount,
-            hasUsagePermission = usageGranted,
+            hasUsagePermission = permissions.usageGranted,
+            isIgnoringBatteryOptimizations = permissions.ignoringBatteryOptimizations,
+            hasNotificationPermission = permissions.notificationGranted,
             pendingClearedMessage = clearedPending,
         )
     }
@@ -60,12 +69,33 @@ class SettingsViewModel @Inject constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
-            initialValue = SettingsUiState(hasUsagePermission = hasUsagePermission.value),
+            initialValue = SettingsUiState(
+                hasUsagePermission = permissionStatus.value.usageGranted,
+                isIgnoringBatteryOptimizations = permissionStatus.value.ignoringBatteryOptimizations,
+                hasNotificationPermission = permissionStatus.value.notificationGranted,
+            ),
         )
 
-    fun refreshUsagePermission() {
-        hasUsagePermission.value = usageRepository.hasUsageAccessPermission()
+    fun refreshPermissions() {
+        permissionStatus.value = readPermissionStatus()
+        delayedRefreshJob?.cancel()
+        delayedRefreshJob = viewModelScope.launch {
+            delay(450L)
+            permissionStatus.value = readPermissionStatus()
+        }
     }
+
+    private fun readPermissionStatus(): PermissionStatusSnapshot = PermissionStatusSnapshot(
+        usageGranted = usageRepository.hasUsageAccessPermission(),
+        ignoringBatteryOptimizations = monitorController.isIgnoringBatteryOptimizations(),
+        notificationGranted = monitorController.hasNotificationPermission(),
+    )
+
+    private data class PermissionStatusSnapshot(
+        val usageGranted: Boolean,
+        val ignoringBatteryOptimizations: Boolean,
+        val notificationGranted: Boolean,
+    )
 
     fun selectLanguage(language: AppLanguage) {
         viewModelScope.launch { settingsRepository.setLanguage(language) }

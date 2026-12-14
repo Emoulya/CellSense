@@ -10,6 +10,7 @@ import com.cellsense.core.designsystem.components.ChartPoint
 import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.TelemetryMonitorController
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
 import com.cellsense.core.model.ChargingSession
@@ -23,11 +24,16 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -38,8 +44,9 @@ import kotlin.math.ceil
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     telemetryRepository: BatteryTelemetryRepository,
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
     sessionRepository: SessionRepository,
+    private val monitorController: TelemetryMonitorController,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -48,11 +55,15 @@ class HomeViewModel @Inject constructor(
     private val timeToFullEma = EmaFilter(alpha = 0.30)
     private var lastIsChargingState: Boolean? = null
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val isIgnoringBatteryOpt = MutableStateFlow(monitorController.isIgnoringBatteryOptimizations())
+    private var delayedRefreshJob: Job? = null
 
     private val initialState: HomeUiState = telemetryRepository.currentSnapshot?.let { snap ->
         buildUiState(
             snapshot = snap,
             prefs = UserPreferences(),
+            isIgnoringBatteryOptimizations = isIgnoringBatteryOpt.value,
+            hasDismissedBatteryAlert = false,
             health = HealthSummary(
                 estimatedCapacityMah = null,
                 designCapacityMah = null,
@@ -79,8 +90,16 @@ class HomeViewModel @Inject constructor(
             telemetryRepository.liveSnapshot,
             settingsRepository.userPreferences,
             sessionRepository.observeHealthSummary(),
-        ) { snapshot, prefs, health ->
-            Triple(snapshot, prefs, health)
+            isIgnoringBatteryOpt,
+            settingsRepository.hasDismissedBatteryOptimizationAlert,
+        ) { snapshot, prefs, health, ignoringBatteryOpt, alertDismissed ->
+            HomeBaseInput(
+                snapshot = snapshot,
+                prefs = prefs,
+                health = health,
+                isIgnoringBatteryOptimizations = ignoringBatteryOpt,
+                hasDismissedBatteryAlert = alertDismissed,
+            )
         }
 
         val sessionFlow = combine(
@@ -92,8 +111,15 @@ class HomeViewModel @Inject constructor(
             SessionBundle(charging, discharge, recentDischarges, samples)
         }
 
-        combine(baseFlow, sessionFlow) { (snapshot, prefs, health), bundle ->
-            buildUiState(snapshot, prefs, health, bundle)
+        combine(baseFlow, sessionFlow) { base, bundle ->
+            buildUiState(
+                snapshot = base.snapshot,
+                prefs = base.prefs,
+                health = base.health,
+                bundle = bundle,
+                isIgnoringBatteryOptimizations = base.isIgnoringBatteryOptimizations,
+                hasDismissedBatteryAlert = base.hasDismissedBatteryAlert,
+            )
         }
             .flowOn(defaultDispatcher)
             .stateIn(
@@ -103,11 +129,40 @@ class HomeViewModel @Inject constructor(
             )
     }
 
+    fun refreshBatteryOptimizationStatus() {
+        syncBatteryOptimizationSnapshot()
+        delayedRefreshJob?.cancel()
+        delayedRefreshJob = viewModelScope.launch {
+            delay(450L)
+            syncBatteryOptimizationSnapshot()
+        }
+    }
+
+    private fun syncBatteryOptimizationSnapshot() {
+        val ignoring = monitorController.isIgnoringBatteryOptimizations()
+        isIgnoringBatteryOpt.value = ignoring
+        if (ignoring) {
+            viewModelScope.launch {
+                if (settingsRepository.hasDismissedBatteryOptimizationAlert.first()) {
+                    settingsRepository.setBatteryOptimizationAlertDismissed(false)
+                }
+            }
+        }
+    }
+
+    fun dismissBatteryOptimizationAlert() {
+        viewModelScope.launch {
+            settingsRepository.setBatteryOptimizationAlertDismissed(true)
+        }
+    }
+
     private fun buildUiState(
         snapshot: BatterySnapshot,
         prefs: UserPreferences,
         health: HealthSummary,
         bundle: SessionBundle,
+        isIgnoringBatteryOptimizations: Boolean,
+        hasDismissedBatteryAlert: Boolean,
     ): HomeUiState {
         val historicalOnRates = bundle.recentDischarges
             .filter { it.screenOnDurationMs >= 300_000L }
@@ -221,8 +276,14 @@ class HomeViewModel @Inject constructor(
             -((bundle.latestDischarge?.startLevelPct ?: snapshot.levelPercent) - snapshot.levelPercent).coerceAtLeast(0)
         }
 
+        val showBatteryAlert = prefs.isBackgroundMonitorEnabled &&
+            !isIgnoringBatteryOptimizations &&
+            !hasDismissedBatteryAlert
+
         return HomeUiState(
             isLoading = false,
+            showBatteryOptimizationAlert = showBatteryAlert,
+            isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
             levelPercent = snapshot.levelPercent,
             status = snapshot.status,
             isCharging = isCharging,
@@ -382,6 +443,14 @@ class HomeViewModel @Inject constructor(
         }
         return Triple(powerPts, tempPts, ceilingW)
     }
+
+    private data class HomeBaseInput(
+        val snapshot: BatterySnapshot,
+        val prefs: UserPreferences,
+        val health: HealthSummary,
+        val isIgnoringBatteryOptimizations: Boolean,
+        val hasDismissedBatteryAlert: Boolean,
+    )
 
     private data class SessionBundle(
         val latestCharging: ChargingSession?,
