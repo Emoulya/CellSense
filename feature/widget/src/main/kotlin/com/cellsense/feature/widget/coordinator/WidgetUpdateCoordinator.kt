@@ -14,15 +14,19 @@ import com.cellsense.core.domain.repository.WidgetRefreshReason
 import com.cellsense.core.domain.repository.WidgetRefresher
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
-import com.cellsense.feature.widget.CellSenseTelemetryWidget
+import com.cellsense.feature.widget.CellSenseWidget2x2
 import com.cellsense.feature.widget.CellSenseWidget2x2Receiver
+import com.cellsense.feature.widget.CellSenseWidget2x3
 import com.cellsense.feature.widget.CellSenseWidget2x3Receiver
+import com.cellsense.feature.widget.CellSenseWidget4x1
 import com.cellsense.feature.widget.CellSenseWidget4x1Receiver
+import com.cellsense.feature.widget.CellSenseWidget4x2
 import com.cellsense.feature.widget.CellSenseWidget4x2Receiver
+import com.cellsense.feature.widget.CellSenseWidget4x4Health
 import com.cellsense.feature.widget.CellSenseWidget4x4HealthReceiver
+import com.cellsense.feature.widget.CellSenseWidget4x4Usage
 import com.cellsense.feature.widget.CellSenseWidget4x4UsageReceiver
 import com.cellsense.feature.widget.data.WidgetPreferencesStore
-import com.cellsense.feature.widget.model.WidgetSizeVariant
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -97,8 +101,8 @@ class WidgetUpdateCoordinator @Inject constructor(
                 val manager = GlanceAppWidgetManager(context)
                 val glanceId = manager.getGlanceIdBy(appWidgetId)
                 val info = AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId)
-                val variant = variantForProvider(info?.provider?.className)
-                CellSenseTelemetryWidget(variant).update(context, glanceId)
+                val entry = entryForProvider(info?.provider?.className)
+                entry.widgetFactory().update(context, glanceId)
             }.onFailure {
                 Log.w(TAG, "Single widget refresh failed for id=$appWidgetId", it)
             }
@@ -153,21 +157,21 @@ class WidgetUpdateCoordinator @Inject constructor(
                 .isNotEmpty()
             if (hasInstance) {
                 runCatching {
-                    CellSenseTelemetryWidget(entry.variant).updateAll(context)
+                    entry.widgetFactory().updateAll(context)
                 }.onFailure {
-                    Log.w(TAG, "updateAll failed for ${entry.variant}", it)
+                    Log.w(TAG, "updateAll failed for ${entry.receiverClass.simpleName}", it)
                 }
             }
         }
     }
 
-    private fun variantForProvider(className: String?): WidgetSizeVariant =
-        WIDGET_ENTRIES.firstOrNull { it.receiverClass.name == className }?.variant
-            ?: WidgetSizeVariant.WIDE_4X2
+    private fun entryForProvider(className: String?): WidgetRegistryEntry =
+        WIDGET_ENTRIES.firstOrNull { it.receiverClass.name == className }
+            ?: WIDGET_ENTRIES.first { it.receiverClass == CellSenseWidget4x2Receiver::class.java }
 
     private data class WidgetRegistryEntry(
         val receiverClass: Class<out GlanceAppWidgetReceiver>,
-        val variant: WidgetSizeVariant,
+        val widgetFactory: () -> androidx.glance.appwidget.GlanceAppWidget,
     )
 
     companion object {
@@ -176,12 +180,12 @@ class WidgetUpdateCoordinator @Inject constructor(
         const val PREVIEW_PUBLISH_INTERVAL_MS = 24 * 3_600_000L
 
         private val WIDGET_ENTRIES = listOf(
-            WidgetRegistryEntry(CellSenseWidget4x1Receiver::class.java, WidgetSizeVariant.STRIP_4X1),
-            WidgetRegistryEntry(CellSenseWidget2x2Receiver::class.java, WidgetSizeVariant.COMPACT_2X2),
-            WidgetRegistryEntry(CellSenseWidget4x2Receiver::class.java, WidgetSizeVariant.WIDE_4X2),
-            WidgetRegistryEntry(CellSenseWidget2x3Receiver::class.java, WidgetSizeVariant.TALL_2X3),
-            WidgetRegistryEntry(CellSenseWidget4x4HealthReceiver::class.java, WidgetSizeVariant.DASHBOARD_4X4_HEALTH),
-            WidgetRegistryEntry(CellSenseWidget4x4UsageReceiver::class.java, WidgetSizeVariant.DASHBOARD_4X4_USAGE),
+            WidgetRegistryEntry(CellSenseWidget4x1Receiver::class.java) { CellSenseWidget4x1() },
+            WidgetRegistryEntry(CellSenseWidget2x2Receiver::class.java) { CellSenseWidget2x2() },
+            WidgetRegistryEntry(CellSenseWidget4x2Receiver::class.java) { CellSenseWidget4x2() },
+            WidgetRegistryEntry(CellSenseWidget2x3Receiver::class.java) { CellSenseWidget2x3() },
+            WidgetRegistryEntry(CellSenseWidget4x4HealthReceiver::class.java) { CellSenseWidget4x4Health() },
+            WidgetRegistryEntry(CellSenseWidget4x4UsageReceiver::class.java) { CellSenseWidget4x4Usage() },
         )
 
         internal fun shouldPushUpdate(

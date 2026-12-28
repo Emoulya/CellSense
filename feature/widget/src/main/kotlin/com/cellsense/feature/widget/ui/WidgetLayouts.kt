@@ -30,8 +30,10 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import com.cellsense.core.common.navigation.WidgetDeepLinkTarget
 import com.cellsense.core.designsystem.R as DesignR
 import com.cellsense.core.model.BatteryHealthTier
@@ -49,6 +51,9 @@ import com.cellsense.feature.widget.theme.WidgetThemeResolver
 import com.cellsense.feature.widget.theme.WidgetTypography
 import kotlin.math.abs
 
+// Keep every Glance Row/Column safely below RemoteViews' hard 10-child template limit
+// by using padding on child wrappers instead of Spacer nodes.
+
 @Composable
 internal fun WidgetLayout2x1(
     context: Context,
@@ -58,7 +63,7 @@ internal fun WidgetLayout2x1(
     val lCtx = WidgetThemeResolver.localizedContext(context, state.language)
     val accent = if (state.isCharging) palette.charge else palette.discharge
     val fillArgb = (if (state.isCharging) palette.base.chargeFill else palette.base.discharge).toArgb()
-    val gauge = renderGauge(state, fillArgb, palette, segmentCount = 10, widthPx = 280, heightPx = 20)
+    val gauge = renderGauge(state, fillArgb, palette, segmentCount = 10, widthPx = 240, heightPx = 16)
 
     WidgetShell(
         palette = palette,
@@ -77,11 +82,11 @@ internal fun WidgetLayout2x1(
                     colorFilter = ColorFilter.tint(accent),
                     modifier = GlanceModifier.size(16.dp),
                 )
-                Spacer(GlanceModifier.width(4.dp))
                 Text(
                     text = "${state.levelPercent}%",
                     style = WidgetTypography.heroStrip(palette.onSurface),
                     maxLines = 1,
+                    modifier = GlanceModifier.padding(start = 4.dp),
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 Column(horizontalAlignment = Alignment.End) {
@@ -97,13 +102,14 @@ internal fun WidgetLayout2x1(
                     )
                 }
             }
-            Spacer(GlanceModifier.height(6.dp))
-            Image(
-                provider = ImageProvider(gauge),
-                contentDescription = gaugeContentDescription(lCtx, state),
-                contentScale = ContentScale.FillBounds,
-                modifier = GlanceModifier.fillMaxWidth().height(8.dp),
-            )
+            Box(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp)) {
+                Image(
+                    provider = ImageProvider(gauge),
+                    contentDescription = gaugeContentDescription(lCtx, state),
+                    contentScale = ContentScale.FillBounds,
+                    modifier = GlanceModifier.fillMaxWidth().height(7.dp),
+                )
+            }
         }
     }
 }
@@ -117,8 +123,9 @@ internal fun WidgetLayout4x1(
     val lCtx = WidgetThemeResolver.localizedContext(context, state.language)
     val accent = if (state.isCharging) palette.charge else palette.discharge
     val fillArgb = (if (state.isCharging) palette.base.chargeFill else palette.base.discharge).toArgb()
-    val gauge = renderGauge(state, fillArgb, palette, segmentCount = 12, widthPx = 420, heightPx = 20)
+    val gauge = renderGauge(state, fillArgb, palette, segmentCount = 12, widthPx = 300, heightPx = 16)
     val statusText = statusLine(lCtx, state)
+    val tempCompact = TelemetryFormatters.formatTemperatureCompact(state.temperatureCelsius, state.temperatureUnit)
 
     WidgetShell(
         palette = palette,
@@ -131,7 +138,7 @@ internal fun WidgetLayout4x1(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                modifier = GlanceModifier.defaultWeight(),
+                modifier = GlanceModifier.defaultWeight().padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -147,59 +154,40 @@ internal fun WidgetLayout4x1(
                         colorFilter = ColorFilter.tint(accent),
                         modifier = GlanceModifier.size(16.dp),
                     )
-                    Spacer(GlanceModifier.width(4.dp))
                     Text(
                         text = "${state.levelPercent}%",
                         style = WidgetTypography.heroStrip(palette.onSurface),
                         maxLines = 1,
+                        modifier = GlanceModifier.padding(start = 4.dp),
                     )
-                    Spacer(GlanceModifier.width(8.dp))
                     Text(
                         text = TelemetryFormatters.formatPowerWatts(state.powerWatts),
                         style = WidgetTypography.metricValueCompact(accent),
                         maxLines = 1,
+                        modifier = GlanceModifier.padding(start = 8.dp),
                     )
-                    Spacer(GlanceModifier.width(6.dp))
                     Text(
-                        text = "·",
-                        style = WidgetTypography.label(palette.onSurfaceMuted),
-                        maxLines = 1,
-                    )
-                    Spacer(GlanceModifier.width(6.dp))
-                    Text(
-                        text = TelemetryFormatters.formatCurrentMa(state.currentMa),
+                        text = "· ${TelemetryFormatters.formatCurrentMa(state.currentMa)} · $tempCompact",
                         style = WidgetTypography.metricValueCompact(palette.onSurface),
                         maxLines = 1,
-                    )
-                    Spacer(GlanceModifier.width(6.dp))
-                    Text(
-                        text = "·",
-                        style = WidgetTypography.label(palette.onSurfaceMuted),
-                        maxLines = 1,
-                    )
-                    Spacer(GlanceModifier.width(6.dp))
-                    Text(
-                        text = TelemetryFormatters.formatTemperatureCompact(state.temperatureCelsius, state.temperatureUnit),
-                        style = WidgetTypography.metricValueCompact(palette.onSurface),
-                        maxLines = 1,
+                        modifier = GlanceModifier.padding(start = 6.dp),
                     )
                 }
-                Spacer(GlanceModifier.height(4.dp))
                 Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
+                    modifier = GlanceModifier.fillMaxWidth().padding(top = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
                         provider = ImageProvider(gauge),
                         contentDescription = gaugeContentDescription(lCtx, state),
                         contentScale = ContentScale.FillBounds,
-                        modifier = GlanceModifier.width(120.dp).height(7.dp),
+                        modifier = GlanceModifier.width(96.dp).height(7.dp),
                     )
-                    Spacer(GlanceModifier.width(8.dp))
                     Text(
                         text = "$statusText · ${freshnessLabel(lCtx, state)}",
                         style = WidgetTypography.label(if (state.isStale) palette.charge else palette.onSurfaceMuted),
                         maxLines = 1,
+                        modifier = GlanceModifier.padding(start = 8.dp),
                     )
                 }
             }
@@ -217,80 +205,89 @@ internal fun WidgetLayout2x2(
     val lCtx = WidgetThemeResolver.localizedContext(context, state.language)
     val accent = if (state.isCharging) palette.charge else palette.discharge
     val fillArgb = (if (state.isCharging) palette.base.chargeFill else palette.base.discharge).toArgb()
-    val gauge = renderGauge(state, fillArgb, palette, segmentCount = 10, widthPx = 320, heightPx = 22)
+    val gauge = renderGauge(state, fillArgb, palette, segmentCount = 10, widthPx = 280, heightPx = 18)
 
     WidgetShell(
         palette = palette,
-        paddingHorizontal = 12.dp,
-        paddingVertical = 10.dp,
+        paddingHorizontal = 10.dp,
+        paddingVertical = 8.dp,
         onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HOME),
     ) {
         Column(modifier = GlanceModifier.fillMaxSize()) {
             HeaderRow(lCtx = lCtx, state = state, palette = palette, showRefresh = true, compact = true)
-            Spacer(GlanceModifier.height(2.dp))
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 Text(
                     text = "${state.levelPercent}%",
-                    style = WidgetTypography.heroMedium(palette.onSurface),
+                    style = TextStyle(
+                        color = palette.onSurface,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = WidgetTypography.CondensedFamily,
+                    ),
                     maxLines = 1,
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 Text(
                     text = etaShort(lCtx, state),
-                    style = WidgetTypography.labelStrong(accent),
+                    style = TextStyle(
+                        color = accent,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = WidgetTypography.BodyFamily,
+                    ),
                     maxLines = 1,
+                    modifier = GlanceModifier.padding(bottom = 3.dp),
                 )
             }
-            Spacer(GlanceModifier.height(4.dp))
-            Image(
-                provider = ImageProvider(gauge),
-                contentDescription = gaugeContentDescription(lCtx, state),
-                contentScale = ContentScale.FillBounds,
-                modifier = GlanceModifier.fillMaxWidth().height(9.dp),
-            )
+            Box(modifier = GlanceModifier.fillMaxWidth().padding(top = 3.dp)) {
+                Image(
+                    provider = ImageProvider(gauge),
+                    contentDescription = gaugeContentDescription(lCtx, state),
+                    contentScale = ContentScale.FillBounds,
+                    modifier = GlanceModifier.fillMaxWidth().height(7.dp),
+                )
+            }
             Spacer(GlanceModifier.defaultWeight())
-            Row(modifier = GlanceModifier.fillMaxWidth()) {
-                MetricTile(
-                    label = lCtx.getString(UiR.string.widget_metric_watt_short),
-                    value = TelemetryFormatters.formatPowerWatts(state.powerWatts),
-                    valueColor = accent,
-                    palette = palette,
-                    modifier = GlanceModifier.defaultWeight(),
-                    compact = true,
-                    onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.WATTAGE),
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                MetricTile(
-                    label = lCtx.getString(UiR.string.widget_metric_curr_short),
-                    value = TelemetryFormatters.formatCurrentMa(state.currentMa, includeUnit = false),
-                    valueColor = palette.onSurface,
-                    palette = palette,
-                    modifier = GlanceModifier.defaultWeight(),
-                    compact = true,
-                    onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, currentRoute(state)),
-                )
-            }
-            Spacer(GlanceModifier.height(6.dp))
-            Row(modifier = GlanceModifier.fillMaxWidth()) {
-                MetricTile(
-                    label = lCtx.getString(UiR.string.widget_metric_temp_short),
-                    value = TelemetryFormatters.formatTemperature(state.temperatureCelsius, state.temperatureUnit),
-                    valueColor = tempColor(state, palette),
-                    palette = palette,
-                    modifier = GlanceModifier.defaultWeight(),
-                    compact = true,
-                    onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.TEMPERATURE),
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                MetricTile(
-                    label = lCtx.getString(UiR.string.widget_metric_volt_short),
-                    value = TelemetryFormatters.formatVoltageVWithUnit(state.voltageMv),
-                    valueColor = palette.onSurface,
-                    palette = palette,
-                    modifier = GlanceModifier.defaultWeight(),
-                    compact = true,
-                    onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.VOLTAGE),
-                )
+            Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 5.dp)) {
+                Row(modifier = GlanceModifier.fillMaxWidth()) {
+                    CompactGridTile(
+                        label = lCtx.getString(UiR.string.widget_metric_watt_short),
+                        value = TelemetryFormatters.formatPowerWatts(state.powerWatts),
+                        valueColor = accent,
+                        palette = palette,
+                        modifier = GlanceModifier.defaultWeight().padding(end = 2.5.dp),
+                        onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.WATTAGE),
+                    )
+                    CompactGridTile(
+                        label = lCtx.getString(UiR.string.widget_metric_curr_short),
+                        value = TelemetryFormatters.formatCurrentMa(state.currentMa, includeUnit = false),
+                        valueColor = palette.onSurface,
+                        palette = palette,
+                        modifier = GlanceModifier.defaultWeight().padding(start = 2.5.dp),
+                        onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, currentRoute(state)),
+                    )
+                }
+                Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp)) {
+                    CompactGridTile(
+                        label = lCtx.getString(UiR.string.widget_metric_temp_short),
+                        value = TelemetryFormatters.formatTemperature(state.temperatureCelsius, state.temperatureUnit),
+                        valueColor = tempColor(state, palette),
+                        palette = palette,
+                        modifier = GlanceModifier.defaultWeight().padding(end = 2.5.dp),
+                        onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.TEMPERATURE),
+                    )
+                    CompactGridTile(
+                        label = lCtx.getString(UiR.string.widget_metric_volt_short),
+                        value = TelemetryFormatters.formatVoltageVWithUnit(state.voltageMv),
+                        valueColor = palette.onSurface,
+                        palette = palette,
+                        modifier = GlanceModifier.defaultWeight().padding(start = 2.5.dp),
+                        onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.VOLTAGE),
+                    )
+                }
             }
         }
     }
@@ -305,7 +302,7 @@ internal fun WidgetLayout4x2(
     val lCtx = WidgetThemeResolver.localizedContext(context, state.language)
     val accent = if (state.isCharging) palette.charge else palette.discharge
     val fillArgb = (if (state.isCharging) palette.base.chargeFill else palette.base.discharge).toArgb()
-    val gauge = renderGauge(state, fillArgb, palette, segmentCount = 20, widthPx = 760, heightPx = 28)
+    val gauge = renderGauge(state, fillArgb, palette, segmentCount = 20, widthPx = 680, heightPx = 24)
 
     WidgetShell(
         palette = palette,
@@ -315,15 +312,16 @@ internal fun WidgetLayout4x2(
     ) {
         Column(modifier = GlanceModifier.fillMaxSize()) {
             HeaderRow(lCtx = lCtx, state = state, palette = palette, showRefresh = true, compact = false)
-            Spacer(GlanceModifier.height(2.dp))
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = "${state.levelPercent}%",
                     style = WidgetTypography.heroLarge(palette.onSurface),
                     maxLines = 1,
                 )
-                Spacer(GlanceModifier.width(10.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) {
+                Column(modifier = GlanceModifier.defaultWeight().padding(start = 10.dp, end = 6.dp)) {
                     Text(
                         text = statusLine(lCtx, state),
                         style = WidgetTypography.caption(accent),
@@ -342,13 +340,14 @@ internal fun WidgetLayout4x2(
                     onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HEALTH),
                 )
             }
-            Spacer(GlanceModifier.height(6.dp))
-            Image(
-                provider = ImageProvider(gauge),
-                contentDescription = gaugeContentDescription(lCtx, state),
-                contentScale = ContentScale.FillBounds,
-                modifier = GlanceModifier.fillMaxWidth().height(12.dp),
-            )
+            Box(modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp)) {
+                Image(
+                    provider = ImageProvider(gauge),
+                    contentDescription = gaugeContentDescription(lCtx, state),
+                    contentScale = ContentScale.FillBounds,
+                    modifier = GlanceModifier.fillMaxWidth().height(11.dp),
+                )
+            }
             Spacer(GlanceModifier.defaultWeight())
             MetricsFourColumnRow(context = context, lCtx = lCtx, state = state, palette = palette)
         }
@@ -364,107 +363,134 @@ internal fun WidgetLayout2x3(
     val lCtx = WidgetThemeResolver.localizedContext(context, state.language)
     val accent = if (state.isCharging) palette.charge else palette.discharge
     val accentArgb = (if (state.isCharging) palette.base.chargeFill else palette.base.discharge).toArgb()
-    val gauge = renderGauge(state, accentArgb, palette, segmentCount = 10, widthPx = 320, heightPx = 22)
+    val gauge = renderGauge(state, accentArgb, palette, segmentCount = 10, widthPx = 280, heightPx = 18)
     val spark = WidgetChartBitmapRenderer.renderSparklineBitmap(
         points = state.trendPoints,
         primaryColorInt = accentArgb,
         tempColorInt = palette.base.charge.toArgb(),
         gridColorInt = palette.outlineColor.toArgb(),
         showTempOverlay = false,
-        widthPx = 360,
-        heightPx = 110,
+        widthPx = 300,
+        heightPx = 80,
     )
 
     WidgetShell(
         palette = palette,
-        paddingHorizontal = 12.dp,
-        paddingVertical = 10.dp,
+        paddingHorizontal = 10.dp,
+        paddingVertical = 6.dp,
         onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HOME),
     ) {
+        // 5 direct children max — safely under Glance's 10-child RemoteViews limit.
         Column(modifier = GlanceModifier.fillMaxSize()) {
             HeaderRow(lCtx = lCtx, state = state, palette = palette, showRefresh = true, compact = true)
-            Spacer(GlanceModifier.height(4.dp))
-            Text(
-                text = "${state.levelPercent}%",
-                style = WidgetTypography.heroLarge(palette.onSurface),
-                maxLines = 1,
-            )
-            Text(
-                text = statusLine(lCtx, state),
-                style = WidgetTypography.labelStrong(accent),
-                maxLines = 1,
-            )
-            Spacer(GlanceModifier.height(6.dp))
-            Image(
-                provider = ImageProvider(gauge),
-                contentDescription = gaugeContentDescription(lCtx, state),
-                contentScale = ContentScale.FillBounds,
-                modifier = GlanceModifier.fillMaxWidth().height(9.dp),
-            )
-            Spacer(GlanceModifier.height(8.dp))
-            MetricListRow(
-                label = lCtx.getString(UiR.string.metric_voltage),
-                value = TelemetryFormatters.formatVoltageVWithUnit(state.voltageMv),
-                valueColor = palette.onSurface,
-                palette = palette,
-                onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.VOLTAGE),
-            )
-            Spacer(GlanceModifier.height(4.dp))
-            MetricListRow(
-                label = lCtx.getString(UiR.string.metric_current),
-                value = TelemetryFormatters.formatCurrentMa(state.currentMa),
-                valueColor = palette.onSurface,
-                palette = palette,
-                onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, currentRoute(state)),
-            )
-            Spacer(GlanceModifier.height(4.dp))
-            MetricListRow(
-                label = lCtx.getString(UiR.string.metric_power),
-                value = TelemetryFormatters.formatPowerWatts(state.powerWatts),
-                valueColor = accent,
-                palette = palette,
-                onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.WATTAGE),
-            )
-            Spacer(GlanceModifier.height(4.dp))
-            MetricListRow(
-                label = lCtx.getString(UiR.string.widget_metric_temp_short),
-                value = TelemetryFormatters.formatTemperature(state.temperatureCelsius, state.temperatureUnit),
-                valueColor = tempColor(state, palette),
-                palette = palette,
-                onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.TEMPERATURE),
-            )
-            Spacer(GlanceModifier.defaultWeight())
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .background(palette.card)
-                    .cornerRadius(10.dp)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .clickable(WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HISTORY)),
-            ) {
-                Column(modifier = GlanceModifier.fillMaxWidth()) {
-                    Text(
-                        text = lCtx.getString(UiR.string.widget_trend_6h),
-                        style = WidgetTypography.label(palette.onSurfaceMuted),
-                        maxLines = 1,
-                    )
-                    Spacer(GlanceModifier.height(2.dp))
+
+            Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 1.dp)) {
+                Text(
+                    text = "${state.levelPercent}%",
+                    style = TextStyle(
+                        color = palette.onSurface,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = WidgetTypography.CondensedFamily,
+                    ),
+                    maxLines = 1,
+                )
+                Text(
+                    text = statusLine(lCtx, state),
+                    style = TextStyle(
+                        color = accent,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = WidgetTypography.BodyFamily,
+                    ),
+                    maxLines = 1,
+                )
+                Box(modifier = GlanceModifier.fillMaxWidth().padding(top = 3.dp)) {
                     Image(
-                        provider = ImageProvider(spark),
-                        contentDescription = lCtx.getString(UiR.string.widget_cd_sparkline),
+                        provider = ImageProvider(gauge),
+                        contentDescription = gaugeContentDescription(lCtx, state),
                         contentScale = ContentScale.FillBounds,
-                        modifier = GlanceModifier.fillMaxWidth().height(34.dp),
+                        modifier = GlanceModifier.fillMaxWidth().height(6.dp),
                     )
                 }
             }
-            Spacer(GlanceModifier.height(6.dp))
-            HealthPill(
-                lCtx = lCtx,
-                state = state,
-                palette = palette,
-                fullWidth = true,
-                onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HEALTH),
-            )
+
+            Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp)) {
+                MetricListRow(
+                    label = lCtx.getString(UiR.string.metric_voltage),
+                    value = TelemetryFormatters.formatVoltageVWithUnit(state.voltageMv),
+                    valueColor = palette.onSurface,
+                    palette = palette,
+                    topPadding = 0.dp,
+                    onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.VOLTAGE),
+                )
+                MetricListRow(
+                    label = lCtx.getString(UiR.string.metric_current),
+                    value = TelemetryFormatters.formatCurrentMa(state.currentMa),
+                    valueColor = palette.onSurface,
+                    palette = palette,
+                    topPadding = 2.dp,
+                    onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, currentRoute(state)),
+                )
+                MetricListRow(
+                    label = lCtx.getString(UiR.string.metric_power),
+                    value = TelemetryFormatters.formatPowerWatts(state.powerWatts),
+                    valueColor = accent,
+                    palette = palette,
+                    topPadding = 2.dp,
+                    onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.WATTAGE),
+                )
+                MetricListRow(
+                    label = lCtx.getString(UiR.string.widget_metric_temp_short),
+                    value = TelemetryFormatters.formatTemperature(state.temperatureCelsius, state.temperatureUnit),
+                    valueColor = tempColor(state, palette),
+                    palette = palette,
+                    topPadding = 2.dp,
+                    onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.TEMPERATURE),
+                )
+            }
+
+            Spacer(GlanceModifier.defaultWeight())
+
+            Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 3.dp)) {
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .background(palette.card)
+                        .cornerRadius(8.dp)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                        .clickable(WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HISTORY)),
+                ) {
+                    Column(modifier = GlanceModifier.fillMaxWidth()) {
+                        Text(
+                            text = lCtx.getString(UiR.string.widget_trend_6h),
+                            style = TextStyle(
+                                color = palette.onSurfaceMuted,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = WidgetTypography.BodyFamily,
+                            ),
+                            maxLines = 1,
+                        )
+                        Image(
+                            provider = ImageProvider(spark),
+                            contentDescription = lCtx.getString(UiR.string.widget_cd_sparkline),
+                            contentScale = ContentScale.FillBounds,
+                            modifier = GlanceModifier.fillMaxWidth().height(20.dp).padding(top = 1.dp),
+                        )
+                    }
+                }
+                Box(modifier = GlanceModifier.fillMaxWidth().padding(top = 3.dp)) {
+                    HealthPill(
+                        lCtx = lCtx,
+                        state = state,
+                        palette = palette,
+                        fullWidth = true,
+                        compact = true,
+                        onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HEALTH),
+                    )
+                }
+            }
         }
     }
 }
@@ -478,47 +504,50 @@ internal fun WidgetLayout4x4(
     val lCtx = WidgetThemeResolver.localizedContext(context, state.language)
     val accent = if (state.isCharging) palette.charge else palette.discharge
     val accentArgb = (if (state.isCharging) palette.base.chargeFill else palette.base.discharge).toArgb()
-    val gauge = renderGauge(state, accentArgb, palette, segmentCount = 20, widthPx = 820, heightPx = 30)
+    val gauge = renderGauge(state, accentArgb, palette, segmentCount = 20, widthPx = 680, heightPx = 24)
     val spark = WidgetChartBitmapRenderer.renderSparklineBitmap(
         points = state.trendPoints,
         primaryColorInt = accentArgb,
         tempColorInt = palette.base.charge.toArgb(),
         gridColorInt = palette.outlineColor.toArgb(),
         showTempOverlay = true,
-        widthPx = 820,
-        heightPx = 190,
+        widthPx = 640,
+        heightPx = 136,
     )
 
     WidgetShell(
         palette = palette,
-        paddingHorizontal = 14.dp,
-        paddingVertical = 12.dp,
+        paddingHorizontal = 12.dp,
+        paddingVertical = 10.dp,
         onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HOME),
     ) {
+        // 3 direct children — avoids Glance dropping the footer past child #10.
         Column(modifier = GlanceModifier.fillMaxSize()) {
-            HeaderRow(lCtx = lCtx, state = state, palette = palette, showRefresh = true, compact = false)
-            Spacer(GlanceModifier.height(4.dp))
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "${state.levelPercent}%",
-                    style = WidgetTypography.heroLarge(palette.onSurface),
-                    maxLines = 1,
-                )
-                Spacer(GlanceModifier.width(12.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) {
+            // 1. Header + Hero + Gauge + 4-tile Metrics
+            Column(modifier = GlanceModifier.fillMaxWidth()) {
+                HeaderRow(lCtx = lCtx, state = state, palette = palette, showRefresh = true, compact = false)
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = statusLine(lCtx, state),
-                        style = WidgetTypography.caption(accent),
+                        text = "${state.levelPercent}%",
+                        style = WidgetTypography.heroLarge(palette.onSurface),
                         maxLines = 1,
                     )
-                    Text(
-                        text = rateLine(lCtx, state),
-                        style = WidgetTypography.label(palette.onSurfaceMuted),
-                        maxLines = 1,
-                    )
-                }
-                if (state.estimatedScreenOnLeftMs != null && !state.isCharging) {
-                    Column(horizontalAlignment = Alignment.End) {
+                    Column(modifier = GlanceModifier.defaultWeight().padding(start = 10.dp, end = 6.dp)) {
+                        Text(
+                            text = statusLine(lCtx, state),
+                            style = WidgetTypography.caption(accent),
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = rateLine(lCtx, state),
+                            style = WidgetTypography.label(palette.onSurfaceMuted),
+                            maxLines = 1,
+                        )
+                    }
+                    if (state.estimatedScreenOnLeftMs != null && !state.isCharging) {
                         Text(
                             text = lCtx.getString(
                                 UiR.string.widget_screen_on_short,
@@ -527,79 +556,90 @@ internal fun WidgetLayout4x4(
                             style = WidgetTypography.labelStrong(palette.onSurface),
                             maxLines = 1,
                         )
+                    } else {
+                        HealthPill(
+                            lCtx = lCtx,
+                            state = state,
+                            palette = palette,
+                            onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HEALTH),
+                        )
                     }
-                } else {
-                    HealthPill(
-                        lCtx = lCtx,
-                        state = state,
-                        palette = palette,
-                        onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HEALTH),
+                }
+                Box(modifier = GlanceModifier.fillMaxWidth().padding(top = 5.dp)) {
+                    Image(
+                        provider = ImageProvider(gauge),
+                        contentDescription = gaugeContentDescription(lCtx, state),
+                        contentScale = ContentScale.FillBounds,
+                        modifier = GlanceModifier.fillMaxWidth().height(10.dp),
                     )
                 }
+                Box(modifier = GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
+                    MetricsFourColumnRow(context = context, lCtx = lCtx, state = state, palette = palette)
+                }
             }
-            Spacer(GlanceModifier.height(6.dp))
-            Image(
-                provider = ImageProvider(gauge),
-                contentDescription = gaugeContentDescription(lCtx, state),
-                contentScale = ContentScale.FillBounds,
-                modifier = GlanceModifier.fillMaxWidth().height(12.dp),
-            )
-            Spacer(GlanceModifier.height(10.dp))
-            MetricsFourColumnRow(context = context, lCtx = lCtx, state = state, palette = palette)
-            Spacer(GlanceModifier.height(10.dp))
 
-            // 6h Trend chart panel
+            // 2. 6h Trend panel
             Box(
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .background(palette.card)
-                    .cornerRadius(12.dp)
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(top = 8.dp)
                     .clickable(WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HISTORY)),
             ) {
-                Column(modifier = GlanceModifier.fillMaxWidth()) {
-                    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = lCtx.getString(UiR.string.widget_trend_6h),
-                            style = WidgetTypography.labelStrong(palette.onSurface),
-                            maxLines = 1,
-                        )
-                        Spacer(GlanceModifier.defaultWeight())
-                        Text(
-                            text = lCtx.getString(
-                                UiR.string.widget_avg_peak_footer,
-                                TelemetryFormatters.formatPowerWatts(state.trendAvgWatts),
-                                TelemetryFormatters.formatTemperature(state.trendPeakTempC, state.temperatureUnit),
-                            ),
-                            style = WidgetTypography.label(palette.onSurfaceMuted),
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(GlanceModifier.height(4.dp))
-                    if (state.trendPoints.size >= 2) {
-                        Image(
-                            provider = ImageProvider(spark),
-                            contentDescription = lCtx.getString(UiR.string.widget_cd_sparkline),
-                            contentScale = ContentScale.FillBounds,
-                            modifier = GlanceModifier.fillMaxWidth().height(64.dp),
-                        )
-                    } else {
-                        Box(
-                            modifier = GlanceModifier.fillMaxWidth().height(64.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .background(palette.card)
+                        .cornerRadius(12.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                    Column(modifier = GlanceModifier.fillMaxWidth()) {
+                        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = lCtx.getString(UiR.string.widget_collecting_trend),
+                                text = lCtx.getString(UiR.string.widget_trend_6h),
+                                style = WidgetTypography.labelStrong(palette.onSurface),
+                                maxLines = 1,
+                            )
+                            Spacer(GlanceModifier.defaultWeight())
+                            Text(
+                                text = lCtx.getString(
+                                    UiR.string.widget_avg_peak_footer,
+                                    TelemetryFormatters.formatPowerWatts(state.trendAvgWatts),
+                                    TelemetryFormatters.formatTemperature(state.trendPeakTempC, state.temperatureUnit),
+                                ),
                                 style = WidgetTypography.label(palette.onSurfaceMuted),
                                 maxLines = 1,
                             )
+                        }
+                        if (state.trendPoints.size >= 2) {
+                            Image(
+                                provider = ImageProvider(spark),
+                                contentDescription = lCtx.getString(UiR.string.widget_cd_sparkline),
+                                contentScale = ContentScale.FillBounds,
+                                modifier = GlanceModifier.fillMaxWidth().height(52.dp).padding(top = 4.dp),
+                            )
+                        } else {
+                            Box(
+                                modifier = GlanceModifier.fillMaxWidth().height(52.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = lCtx.getString(UiR.string.widget_collecting_trend),
+                                    style = WidgetTypography.label(palette.onSurfaceMuted),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(GlanceModifier.height(10.dp))
-            Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+            // 3. Dedicated Footer (Sessions & Health vs Top 3 App Drain Today)
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .defaultWeight()
+                    .padding(top = 8.dp),
+            ) {
                 when (state.footerMode) {
                     WidgetDashboardFooterMode.SESSIONS_AND_HEALTH -> SessionsAndHealthFooter(
                         context = context,
@@ -632,136 +672,148 @@ private fun SessionsAndHealthFooter(
     val sessionRoute = if (showCharge) WidgetDeepLinkTarget.HISTORY else WidgetDeepLinkTarget.DISCHARGE
 
     Row(modifier = GlanceModifier.fillMaxSize()) {
-        // Left: Active Charging or Latest Discharge Session
+        // Left: Charging or Discharge session card
         Box(
             modifier = GlanceModifier
                 .defaultWeight()
                 .fillMaxHeight()
-                .background(palette.card)
-                .cornerRadius(12.dp)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(end = 4.dp)
                 .clickable(WidgetDeepLinkIntentFactory.openRouteAction(context, sessionRoute)),
         ) {
-            Column(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        provider = ImageProvider(DesignR.drawable.ic_cs_outlined_schedule),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(if (showCharge) palette.charge else palette.discharge),
-                        modifier = GlanceModifier.size(13.dp),
-                    )
-                    Spacer(GlanceModifier.width(4.dp))
-                    Text(
-                        text = lCtx.getString(
-                            if (showCharge) UiR.string.widget_charging_session
-                            else UiR.string.widget_discharge_session,
-                        ),
-                        style = WidgetTypography.labelStrong(palette.onSurface),
-                        maxLines = 1,
-                    )
-                }
-                Spacer(GlanceModifier.height(4.dp))
-                when {
-                    showCharge -> {
-                        Text(
-                            text = "${activeCharge.startLevelPct}% → ${activeCharge.endLevelPct}%",
-                            style = WidgetTypography.metricValue(palette.charge),
-                            maxLines = 1,
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .background(palette.card)
+                    .cornerRadius(12.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Column(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            provider = ImageProvider(DesignR.drawable.ic_cs_outlined_schedule),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(if (showCharge) palette.charge else palette.discharge),
+                            modifier = GlanceModifier.size(13.dp),
                         )
                         Text(
-                            text = "${TelemetryFormatters.formatDurationCompact(activeCharge.durationMs)} · ${TelemetryFormatters.formatPowerWatts(activeCharge.avgPowerWatts.toFloat())}",
-                            style = WidgetTypography.label(palette.onSurfaceMuted),
+                            text = lCtx.getString(
+                                if (showCharge) UiR.string.widget_charging_session
+                                else UiR.string.widget_discharge_session,
+                            ),
+                            style = WidgetTypography.labelStrong(palette.onSurface),
                             maxLines = 1,
-                        )
-                        Text(
-                            text = "Peak ${TelemetryFormatters.formatPowerWatts(activeCharge.peakPowerWatts.toFloat())} · ${TelemetryFormatters.formatTemperatureCompact(activeCharge.maxTempC.toFloat(), state.temperatureUnit)}",
-                            style = WidgetTypography.label(palette.onSurfaceMuted),
-                            maxLines = 1,
+                            modifier = GlanceModifier.padding(start = 4.dp),
                         )
                     }
-                    activeDischarge != null -> {
-                        Text(
-                            text = "−${activeDischarge.droppedPct}% · ${TelemetryFormatters.formatCapacityMah(activeDischarge.usedMah.toInt())}",
-                            style = WidgetTypography.metricValue(palette.discharge),
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = TelemetryFormatters.formatDurationCompact(activeDischarge.durationMs),
-                            style = WidgetTypography.label(palette.onSurfaceMuted),
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "${lCtx.getString(UiR.string.widget_screen_on_short, TelemetryFormatters.formatDurationCompact(activeDischarge.screenOnDurationMs))} · ${lCtx.getString(UiR.string.widget_screen_off_short, TelemetryFormatters.formatDurationCompact(activeDischarge.screenOffDurationMs))}",
-                            style = WidgetTypography.label(palette.onSurfaceMuted),
-                            maxLines = 1,
-                        )
-                    }
-                    else -> {
-                        Text(
-                            text = lCtx.getString(UiR.string.widget_no_session),
-                            style = WidgetTypography.label(palette.onSurfaceMuted),
-                            maxLines = 1,
-                        )
+                    when {
+                        showCharge -> {
+                            Text(
+                                text = "${activeCharge.startLevelPct}% → ${activeCharge.endLevelPct}%",
+                                style = WidgetTypography.metricValue(palette.charge),
+                                maxLines = 1,
+                                modifier = GlanceModifier.padding(top = 3.dp),
+                            )
+                            Text(
+                                text = "${TelemetryFormatters.formatDurationCompact(activeCharge.durationMs)} · avg ${TelemetryFormatters.formatPowerWatts(activeCharge.avgPowerWatts.toFloat())}",
+                                style = WidgetTypography.label(palette.onSurfaceMuted),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "Peak ${TelemetryFormatters.formatPowerWatts(activeCharge.peakPowerWatts.toFloat())} · ${TelemetryFormatters.formatTemperatureCompact(activeCharge.maxTempC.toFloat(), state.temperatureUnit)}",
+                                style = WidgetTypography.label(palette.onSurfaceMuted),
+                                maxLines = 1,
+                            )
+                        }
+                        activeDischarge != null -> {
+                            Text(
+                                text = "−${activeDischarge.droppedPct}% · ${TelemetryFormatters.formatCapacityMah(activeDischarge.usedMah.toInt())}",
+                                style = WidgetTypography.metricValue(palette.discharge),
+                                maxLines = 1,
+                                modifier = GlanceModifier.padding(top = 3.dp),
+                            )
+                            Text(
+                                text = TelemetryFormatters.formatDurationCompact(activeDischarge.durationMs),
+                                style = WidgetTypography.label(palette.onSurfaceMuted),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${lCtx.getString(UiR.string.widget_screen_on_short, TelemetryFormatters.formatDurationCompact(activeDischarge.screenOnDurationMs))} · ${lCtx.getString(UiR.string.widget_screen_off_short, TelemetryFormatters.formatDurationCompact(activeDischarge.screenOffDurationMs))}",
+                                style = WidgetTypography.label(palette.onSurfaceMuted),
+                                maxLines = 1,
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = lCtx.getString(UiR.string.widget_no_session),
+                                style = WidgetTypography.label(palette.onSurfaceMuted),
+                                maxLines = 1,
+                                modifier = GlanceModifier.padding(top = 3.dp),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Spacer(GlanceModifier.width(8.dp))
-
-        // Right: Battery Health & Cycles
+        // Right: Battery Health & Cycles card
         Box(
             modifier = GlanceModifier
                 .defaultWeight()
                 .fillMaxHeight()
-                .background(palette.card)
-                .cornerRadius(12.dp)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(start = 4.dp)
                 .clickable(WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.HEALTH)),
         ) {
-            Column(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        provider = ImageProvider(DesignR.drawable.ic_cs_outlined_monitor_heart),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(healthColor(state.healthTier, palette)),
-                        modifier = GlanceModifier.size(13.dp),
-                    )
-                    Spacer(GlanceModifier.width(4.dp))
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .background(palette.card)
+                    .cornerRadius(12.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Column(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            provider = ImageProvider(DesignR.drawable.ic_cs_outlined_monitor_heart),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(healthColor(state.healthTier, palette)),
+                            modifier = GlanceModifier.size(13.dp),
+                        )
+                        Text(
+                            text = lCtx.getString(UiR.string.widget_health_title),
+                            style = WidgetTypography.labelStrong(palette.onSurface),
+                            maxLines = 1,
+                            modifier = GlanceModifier.padding(start = 4.dp),
+                        )
+                    }
+                    val healthPct = state.healthPercent
                     Text(
-                        text = lCtx.getString(UiR.string.widget_health_title),
-                        style = WidgetTypography.labelStrong(palette.onSurface),
+                        text = if (healthPct != null && state.healthTier != BatteryHealthTier.CALIBRATING) {
+                            "$healthPct%"
+                        } else {
+                            lCtx.getString(UiR.string.widget_health_calibrating)
+                        },
+                        style = WidgetTypography.metricValue(healthColor(state.healthTier, palette)),
+                        maxLines = 1,
+                        modifier = GlanceModifier.padding(top = 3.dp),
+                    )
+                    val capText = if (state.estimatedCapMah != null && state.designCapMah != null) {
+                        "${TelemetryFormatters.formatCapacityMah(state.estimatedCapMah, includeUnit = false)} / ${TelemetryFormatters.formatCapacityMah(state.designCapMah)}"
+                    } else if (state.designCapMah != null) {
+                        TelemetryFormatters.formatCapacityMah(state.designCapMah)
+                    } else {
+                        lCtx.getString(UiR.string.widget_health_sessions, state.validSessionCount)
+                    }
+                    Text(
+                        text = capText,
+                        style = WidgetTypography.label(palette.onSurfaceMuted),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "${lCtx.getString(UiR.string.widget_health_cycles, state.chargeCycles)} · ${lCtx.getString(UiR.string.widget_health_sessions, state.validSessionCount)}",
+                        style = WidgetTypography.label(palette.onSurfaceMuted),
                         maxLines = 1,
                     )
                 }
-                Spacer(GlanceModifier.height(4.dp))
-                val healthPct = state.healthPercent
-                Text(
-                    text = if (healthPct != null && state.healthTier != BatteryHealthTier.CALIBRATING) {
-                        "$healthPct%"
-                    } else {
-                        lCtx.getString(UiR.string.widget_health_calibrating)
-                    },
-                    style = WidgetTypography.metricValue(healthColor(state.healthTier, palette)),
-                    maxLines = 1,
-                )
-                val capText = if (state.estimatedCapMah != null && state.designCapMah != null) {
-                    "${TelemetryFormatters.formatCapacityMah(state.estimatedCapMah, includeUnit = false)} / ${TelemetryFormatters.formatCapacityMah(state.designCapMah)}"
-                } else if (state.designCapMah != null) {
-                    TelemetryFormatters.formatCapacityMah(state.designCapMah)
-                } else {
-                    lCtx.getString(UiR.string.widget_health_sessions, state.validSessionCount)
-                }
-                Text(
-                    text = capText,
-                    style = WidgetTypography.label(palette.onSurfaceMuted),
-                    maxLines = 1,
-                )
-                Text(
-                    text = "${lCtx.getString(UiR.string.widget_health_cycles, state.chargeCycles)} · ${lCtx.getString(UiR.string.widget_health_sessions, state.validSessionCount)}",
-                    style = WidgetTypography.label(palette.onSurfaceMuted),
-                    maxLines = 1,
-                )
             }
         }
     }
@@ -790,11 +842,11 @@ private fun TopAppDrainFooter(
                     colorFilter = ColorFilter.tint(palette.discharge),
                     modifier = GlanceModifier.size(13.dp),
                 )
-                Spacer(GlanceModifier.width(4.dp))
                 Text(
                     text = lCtx.getString(UiR.string.widget_top_drain_today),
                     style = WidgetTypography.labelStrong(palette.onSurface),
                     maxLines = 1,
+                    modifier = GlanceModifier.padding(start = 4.dp),
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 Text(
@@ -803,27 +855,29 @@ private fun TopAppDrainFooter(
                     maxLines = 1,
                 )
             }
-            Spacer(GlanceModifier.height(6.dp))
-            when {
-                !state.hasUsagePermission -> {
-                    Text(
-                        text = lCtx.getString(UiR.string.widget_grant_usage_access),
-                        style = WidgetTypography.caption(palette.charge),
-                        maxLines = 1,
-                    )
-                }
-                state.topDrainApps.isEmpty() -> {
-                    Text(
-                        text = lCtx.getString(UiR.string.widget_no_app_drain),
-                        style = WidgetTypography.label(palette.onSurfaceMuted),
-                        maxLines = 1,
-                    )
-                }
-                else -> {
-                    state.topDrainApps.forEachIndexed { idx, app ->
-                        TopDrainRow(item = app, palette = palette)
-                        if (idx < state.topDrainApps.lastIndex) {
-                            Spacer(GlanceModifier.height(5.dp))
+            Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 5.dp)) {
+                when {
+                    !state.hasUsagePermission -> {
+                        Text(
+                            text = lCtx.getString(UiR.string.widget_grant_usage_access),
+                            style = WidgetTypography.caption(palette.charge),
+                            maxLines = 1,
+                        )
+                    }
+                    state.topDrainApps.isEmpty() -> {
+                        Text(
+                            text = lCtx.getString(UiR.string.widget_no_app_drain),
+                            style = WidgetTypography.label(palette.onSurfaceMuted),
+                            maxLines = 1,
+                        )
+                    }
+                    else -> {
+                        state.topDrainApps.forEachIndexed { idx, app ->
+                            TopDrainRow(
+                                item = app,
+                                palette = palette,
+                                topPadding = if (idx == 0) 0.dp else 4.dp,
+                            )
                         }
                     }
                 }
@@ -836,13 +890,14 @@ private fun TopAppDrainFooter(
 private fun TopDrainRow(
     item: WidgetTopAppItem,
     palette: WidgetPalette,
+    topPadding: Dp,
 ) {
     val barBitmap = WidgetChartBitmapRenderer.renderDrainBarBitmap(
         shareFraction = item.shareFraction,
         fillColorInt = palette.base.discharge.toArgb(),
         trackColorInt = palette.outlineColor.toArgb(),
-        widthPx = 220,
-        heightPx = 12,
+        widthPx = 160,
+        heightPx = 10,
     )
     val drainText = if (item.drainMah >= 1.0) {
         "${item.drainMah.toInt()} mAh"
@@ -850,21 +905,24 @@ private fun TopDrainRow(
         TelemetryFormatters.formatUsageDurationMillis(item.foregroundMs)
     }
 
-    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth().padding(top = topPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text = item.appLabel,
             style = WidgetTypography.labelStrong(palette.onSurface),
             maxLines = 1,
-            modifier = GlanceModifier.width(96.dp),
+            modifier = GlanceModifier.width(88.dp),
         )
-        Spacer(GlanceModifier.width(6.dp))
-        Image(
-            provider = ImageProvider(barBitmap),
-            contentDescription = null,
-            contentScale = ContentScale.FillBounds,
-            modifier = GlanceModifier.defaultWeight().height(5.dp),
-        )
-        Spacer(GlanceModifier.width(8.dp))
+        Box(modifier = GlanceModifier.defaultWeight().padding(horizontal = 6.dp)) {
+            Image(
+                provider = ImageProvider(barBitmap),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = GlanceModifier.fillMaxWidth().height(5.dp),
+            )
+        }
         Text(
             text = "$drainText · ${TelemetryFormatters.formatDurationCompact(item.foregroundMs)}",
             style = WidgetTypography.label(palette.onSurfaceMuted),
@@ -911,13 +969,13 @@ private fun HeaderRow(
             ),
             contentDescription = null,
             colorFilter = ColorFilter.tint(accent),
-            modifier = GlanceModifier.size(13.dp),
+            modifier = GlanceModifier.size(if (compact) 11.dp else 13.dp),
         )
-        Spacer(GlanceModifier.width(4.dp))
         Text(
             text = lCtx.getString(UiR.string.app_title),
             style = WidgetTypography.labelStrong(palette.onSurface),
             maxLines = 1,
+            modifier = GlanceModifier.padding(start = 4.dp),
         )
         Spacer(GlanceModifier.defaultWeight())
         Text(
@@ -926,8 +984,9 @@ private fun HeaderRow(
             maxLines = 1,
         )
         if (showRefresh) {
-            Spacer(GlanceModifier.width(if (compact) 2.dp else 4.dp))
-            RefreshButton(lCtx = lCtx, palette = palette, size = if (compact) 26.dp else 28.dp)
+            Box(modifier = GlanceModifier.padding(start = if (compact) 2.dp else 4.dp)) {
+                RefreshButton(lCtx = lCtx, palette = palette, size = if (compact) 20.dp else 26.dp)
+            }
         }
     }
 }
@@ -949,7 +1008,7 @@ private fun RefreshButton(
             provider = ImageProvider(WidgetR.drawable.ic_cs_outlined_refresh),
             contentDescription = lCtx.getString(UiR.string.widget_cd_refresh),
             colorFilter = ColorFilter.tint(palette.onSurfaceMuted),
-            modifier = GlanceModifier.size(15.dp),
+            modifier = GlanceModifier.size(if (size <= 22.dp) 13.dp else 15.dp),
         )
     }
 }
@@ -968,36 +1027,76 @@ private fun MetricsFourColumnRow(
             value = TelemetryFormatters.formatVoltageVWithUnit(state.voltageMv),
             valueColor = palette.onSurface,
             palette = palette,
-            modifier = GlanceModifier.defaultWeight(),
+            modifier = GlanceModifier.defaultWeight().padding(end = 3.dp),
             onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.VOLTAGE),
         )
-        Spacer(GlanceModifier.width(6.dp))
         MetricTile(
-            label = lCtx.getString(UiR.string.metric_current),
-            value = TelemetryFormatters.formatCurrentMa(state.currentMa, includeUnit = false) + " mA",
+            label = "${lCtx.getString(UiR.string.metric_current)} mA",
+            value = TelemetryFormatters.formatCurrentMa(state.currentMa, includeUnit = false),
             valueColor = palette.onSurface,
             palette = palette,
-            modifier = GlanceModifier.defaultWeight(),
+            modifier = GlanceModifier.defaultWeight().padding(horizontal = 3.dp),
             onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, currentRoute(state)),
         )
-        Spacer(GlanceModifier.width(6.dp))
         MetricTile(
             label = lCtx.getString(UiR.string.metric_power),
             value = TelemetryFormatters.formatPowerWatts(state.powerWatts),
             valueColor = accent,
             palette = palette,
-            modifier = GlanceModifier.defaultWeight(),
+            modifier = GlanceModifier.defaultWeight().padding(horizontal = 3.dp),
             onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.WATTAGE),
         )
-        Spacer(GlanceModifier.width(6.dp))
         MetricTile(
             label = lCtx.getString(UiR.string.widget_metric_temp_short),
             value = TelemetryFormatters.formatTemperature(state.temperatureCelsius, state.temperatureUnit),
             valueColor = tempColor(state, palette),
             palette = palette,
-            modifier = GlanceModifier.defaultWeight(),
+            modifier = GlanceModifier.defaultWeight().padding(start = 3.dp),
             onClick = WidgetDeepLinkIntentFactory.openRouteAction(context, WidgetDeepLinkTarget.TEMPERATURE),
         )
+    }
+}
+
+@Composable
+private fun CompactGridTile(
+    label: String,
+    value: String,
+    valueColor: ColorProvider,
+    palette: WidgetPalette,
+    modifier: GlanceModifier,
+    onClick: Action,
+) {
+    Box(modifier = modifier.clickable(onClick)) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .background(palette.card)
+                .cornerRadius(8.dp)
+                .padding(horizontal = 6.dp, vertical = 3.5.dp),
+        ) {
+            Column {
+                Text(
+                    text = label,
+                    style = TextStyle(
+                        color = palette.onSurfaceMuted,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontFamily = WidgetTypography.BodyFamily,
+                    ),
+                    maxLines = 1,
+                )
+                Text(
+                    text = value,
+                    style = TextStyle(
+                        color = valueColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = WidgetTypography.CondensedFamily,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -1005,30 +1104,31 @@ private fun MetricsFourColumnRow(
 private fun MetricTile(
     label: String,
     value: String,
-    valueColor: androidx.glance.unit.ColorProvider,
+    valueColor: ColorProvider,
     palette: WidgetPalette,
     modifier: GlanceModifier = GlanceModifier,
-    compact: Boolean = false,
     onClick: Action,
 ) {
-    Box(
-        modifier = modifier
-            .background(palette.card)
-            .cornerRadius(9.dp)
-            .padding(horizontal = if (compact) 7.dp else 8.dp, vertical = if (compact) 5.dp else 6.dp)
-            .clickable(onClick),
-    ) {
-        Column {
-            Text(
-                text = label,
-                style = WidgetTypography.label(palette.onSurfaceMuted),
-                maxLines = 1,
-            )
-            Text(
-                text = value,
-                style = if (compact) WidgetTypography.metricValueCompact(valueColor) else WidgetTypography.metricValue(valueColor),
-                maxLines = 1,
-            )
+    Box(modifier = modifier.clickable(onClick)) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .background(palette.card)
+                .cornerRadius(9.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Column {
+                Text(
+                    text = label,
+                    style = WidgetTypography.label(palette.onSurfaceMuted),
+                    maxLines = 1,
+                )
+                Text(
+                    text = value,
+                    style = WidgetTypography.metricValue(valueColor),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1037,30 +1137,42 @@ private fun MetricTile(
 private fun MetricListRow(
     label: String,
     value: String,
-    valueColor: androidx.glance.unit.ColorProvider,
+    valueColor: ColorProvider,
     palette: WidgetPalette,
+    topPadding: Dp,
     onClick: Action,
 ) {
-    Row(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .background(palette.card)
-            .cornerRadius(8.dp)
-            .padding(horizontal = 8.dp, vertical = 5.dp)
-            .clickable(onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = WidgetTypography.label(palette.onSurfaceMuted),
-            maxLines = 1,
-        )
-        Spacer(GlanceModifier.defaultWeight())
-        Text(
-            text = value,
-            style = WidgetTypography.metricValueCompact(valueColor),
-            maxLines = 1,
-        )
+    Box(modifier = GlanceModifier.fillMaxWidth().padding(top = topPadding).clickable(onClick)) {
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .background(palette.card)
+                .cornerRadius(7.dp)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = TextStyle(
+                    color = palette.onSurfaceMuted,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Normal,
+                    fontFamily = WidgetTypography.BodyFamily,
+                ),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.defaultWeight())
+            Text(
+                text = value,
+                style = TextStyle(
+                    color = valueColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = WidgetTypography.CondensedFamily,
+                ),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -1070,6 +1182,7 @@ private fun HealthPill(
     state: WidgetUiState,
     palette: WidgetPalette,
     fullWidth: Boolean = false,
+    compact: Boolean = false,
     onClick: Action,
 ) {
     val pillColor = healthColor(state.healthTier, palette)
@@ -1081,8 +1194,8 @@ private fun HealthPill(
     Box(
         modifier = (if (fullWidth) GlanceModifier.fillMaxWidth() else GlanceModifier)
             .background(palette.card)
-            .cornerRadius(8.dp)
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .cornerRadius(if (compact) 7.dp else 8.dp)
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 3.dp else 4.5.dp)
             .clickable(onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1091,13 +1204,22 @@ private fun HealthPill(
                 provider = ImageProvider(DesignR.drawable.ic_cs_outlined_monitor_heart),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(pillColor),
-                modifier = GlanceModifier.size(12.dp),
+                modifier = GlanceModifier.size(if (compact) 11.dp else 12.dp),
             )
-            Spacer(GlanceModifier.width(4.dp))
             Text(
                 text = label,
-                style = WidgetTypography.labelStrong(palette.onSurface),
+                style = if (compact) {
+                    TextStyle(
+                        color = palette.onSurface,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = WidgetTypography.BodyFamily,
+                    )
+                } else {
+                    WidgetTypography.labelStrong(palette.onSurface)
+                },
                 maxLines = 1,
+                modifier = GlanceModifier.padding(start = 4.dp),
             )
         }
     }
