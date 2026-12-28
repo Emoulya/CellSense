@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_preview"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="CellSense · App Drain"
+        android:textColor="#9A9AA0"
+        android:textSize="10sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="72%   Charging · full 24m"
+        android:textColor="#EDEDED"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/widget_card_preview"
+        android:padding="10dp"
+        android:text="4.12 V · +3,840 mA · 15.8 W · 34.6 °C"
+        android:textColor="#F5A623"
+        android:textSize="12sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/widget_card_preview"
+        android:padding="10dp"
+        android:text="Top drain today:\n1. Video · 268 mAh\n2. Browser · 192 mAh\n3. Messages · 118 mAh"
+        android:textColor="#38BDF8"
+        android:textSize="12sp" />
+
+</LinearLayout>
