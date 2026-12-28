@@ -34,4 +34,18 @@ class WidgetDeepLinkTargetTest {
             receiverDefaultFooterMode(CellSenseWidget4x2Receiver::class.java.name),
         )
     }
+
+    @Test
+    fun `all 6 widget receivers expose distinct GlanceAppWidget subclasses`() {
+        val receivers = listOf(
+            CellSenseWidget4x1Receiver(),
+            CellSenseWidget2x2Receiver(),
+            CellSenseWidget4x2Receiver(),
+            CellSenseWidget2x3Receiver(),
+            CellSenseWidget4x4HealthReceiver(),
+            CellSenseWidget4x4UsageReceiver(),
+        )
+        val distinctClasses = receivers.map { it.glanceAppWidget::class.java }.toSet()
+        assertEquals(receivers.size, distinctClasses.size)
+    }
 }

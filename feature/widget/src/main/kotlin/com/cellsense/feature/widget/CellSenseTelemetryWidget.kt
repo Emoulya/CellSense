@@ -30,8 +30,8 @@ import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-class CellSenseTelemetryWidget(
-    private val variant: WidgetSizeVariant,
+abstract class BaseCellSenseTelemetryWidget(
+    val variant: WidgetSizeVariant,
 ) : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Responsive(RESPONSIVE_SIZES)
@@ -125,6 +125,14 @@ class CellSenseTelemetryWidget(
     }
 }
 
+// Distinct subclasses are required because GlanceAppWidget.updateAll() matches sessions by javaClass.
+class CellSenseWidget4x1 : BaseCellSenseTelemetryWidget(WidgetSizeVariant.STRIP_4X1)
+class CellSenseWidget2x2 : BaseCellSenseTelemetryWidget(WidgetSizeVariant.COMPACT_2X2)
+class CellSenseWidget4x2 : BaseCellSenseTelemetryWidget(WidgetSizeVariant.WIDE_4X2)
+class CellSenseWidget2x3 : BaseCellSenseTelemetryWidget(WidgetSizeVariant.TALL_2X3)
+class CellSenseWidget4x4Health : BaseCellSenseTelemetryWidget(WidgetSizeVariant.DASHBOARD_4X4_HEALTH)
+class CellSenseWidget4x4Usage : BaseCellSenseTelemetryWidget(WidgetSizeVariant.DASHBOARD_4X4_USAGE)
+
 class RefreshWidgetAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -143,10 +151,8 @@ class RefreshWidgetAction : ActionCallback {
 }
 
 abstract class BaseCellSenseWidgetReceiver(
-    private val variant: WidgetSizeVariant,
+    override val glanceAppWidget: GlanceAppWidget,
 ) : GlanceAppWidgetReceiver() {
-
-    override val glanceAppWidget: GlanceAppWidget = CellSenseTelemetryWidget(variant)
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
@@ -158,12 +164,12 @@ abstract class BaseCellSenseWidgetReceiver(
     }
 }
 
-class CellSenseWidget4x1Receiver : BaseCellSenseWidgetReceiver(WidgetSizeVariant.STRIP_4X1)
-class CellSenseWidget2x2Receiver : BaseCellSenseWidgetReceiver(WidgetSizeVariant.COMPACT_2X2)
-class CellSenseWidget4x2Receiver : BaseCellSenseWidgetReceiver(WidgetSizeVariant.WIDE_4X2)
-class CellSenseWidget2x3Receiver : BaseCellSenseWidgetReceiver(WidgetSizeVariant.TALL_2X3)
-class CellSenseWidget4x4HealthReceiver : BaseCellSenseWidgetReceiver(WidgetSizeVariant.DASHBOARD_4X4_HEALTH)
-class CellSenseWidget4x4UsageReceiver : BaseCellSenseWidgetReceiver(WidgetSizeVariant.DASHBOARD_4X4_USAGE)
+class CellSenseWidget4x1Receiver : BaseCellSenseWidgetReceiver(CellSenseWidget4x1())
+class CellSenseWidget2x2Receiver : BaseCellSenseWidgetReceiver(CellSenseWidget2x2())
+class CellSenseWidget4x2Receiver : BaseCellSenseWidgetReceiver(CellSenseWidget4x2())
+class CellSenseWidget2x3Receiver : BaseCellSenseWidgetReceiver(CellSenseWidget2x3())
+class CellSenseWidget4x4HealthReceiver : BaseCellSenseWidgetReceiver(CellSenseWidget4x4Health())
+class CellSenseWidget4x4UsageReceiver : BaseCellSenseWidgetReceiver(CellSenseWidget4x4Usage())
 
 internal fun receiverDefaultFooterMode(providerClassName: String?): WidgetDashboardFooterMode =
     if (providerClassName == CellSenseWidget4x4UsageReceiver::class.java.name) {

@@ -38,6 +38,10 @@
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver {
     public <init>();
 }
+# Prevent R8 horizontal class merging so GlanceAppWidget.updateAll() keeps distinct javaClass per preset.
+-keep class * extends com.cellsense.feature.widget.BaseCellSenseTelemetryWidget {
+    public <init>();
+}
 -keep class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }
