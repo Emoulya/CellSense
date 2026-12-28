@@ -33,3 +33,12 @@
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
 -dontwarn androidx.room.paging.**
+
+# Jetpack Glance AppWidgets & ActionCallbacks
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver {
+    public <init>();
+}
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
+}
+-keep class com.cellsense.feature.widget.data.CellSenseWidgetEntryPoint { *; }

@@ -1,6 +1,7 @@
 package com.cellsense.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -25,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.cellsense.app.navigation.CellSenseAppShell
+import com.cellsense.core.common.navigation.WidgetDeepLinkTarget
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
 import com.cellsense.core.domain.repository.BatteryTelemetryRepository
@@ -48,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var monitorController: TelemetryMonitorController
 
     private var isPreferencesReady by mutableStateOf(false)
+    private var pendingWidgetTarget by mutableStateOf<WidgetDeepLinkTarget?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -57,6 +60,7 @@ class MainActivity : AppCompatActivity() {
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { !isPreferencesReady }
         super.onCreate(savedInstanceState)
+        consumeWidgetDeepLink(intent)
         enableEdgeToEdge()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -158,12 +162,29 @@ class MainActivity : AppCompatActivity() {
                 ) { requestLanguageChange, requestThemeChange ->
                     CellSenseAppShell(
                         isCharging = isCharging,
+                        pendingDeepLinkTarget = pendingWidgetTarget,
+                        onDeepLinkConsumed = { pendingWidgetTarget = null },
                         onSelectLanguageOverride = requestLanguageChange,
                         onSelectThemeOverride = requestThemeChange,
                     )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeWidgetDeepLink(intent)
+    }
+
+    private fun consumeWidgetDeepLink(intent: Intent?) {
+        if (intent?.action != WidgetDeepLinkTarget.ACTION_OPEN_WIDGET_ROUTE) return
+        val target = WidgetDeepLinkTarget.fromWireKey(
+            intent.getStringExtra(WidgetDeepLinkTarget.EXTRA_WIDGET_ROUTE),
+        ) ?: return
+        pendingWidgetTarget = target
+        intent.removeExtra(WidgetDeepLinkTarget.EXTRA_WIDGET_ROUTE)
     }
 
     private fun applyLocaleIfNeeded(tag: String) {

@@ -79,6 +79,7 @@ dependencies {
     implementation(projects.feature.history)
     implementation(projects.feature.usage)
     implementation(projects.feature.settings)
+    implementation(projects.feature.widget)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)

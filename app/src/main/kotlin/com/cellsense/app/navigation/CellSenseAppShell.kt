@@ -58,9 +58,11 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.cellsense.core.common.navigation.WidgetDeepLinkTarget
 import com.cellsense.core.designsystem.theme.CellSenseMotion
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.model.AppLanguage
+import com.cellsense.core.model.CurrentDirectionMode
 import com.cellsense.core.model.ThemePreference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,6 +95,8 @@ internal enum class TopLevelTab(
 fun CellSenseAppShell(
     isCharging: Boolean,
     modifier: Modifier = Modifier,
+    pendingDeepLinkTarget: WidgetDeepLinkTarget? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     onSelectLanguageOverride: ((AppLanguage) -> Unit)? = null,
     onSelectThemeOverride: ((ThemePreference) -> Unit)? = null,
 ) {
@@ -128,6 +132,27 @@ fun CellSenseAppShell(
         if (backStack.lastOrNull() != key) {
             backStack.add(key)
         }
+    }
+
+    LaunchedEffect(pendingDeepLinkTarget) {
+        val target = pendingDeepLinkTarget ?: return@LaunchedEffect
+        while (backStack.size > 1) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+        when (target) {
+            WidgetDeepLinkTarget.HOME -> pagerState.scrollToPage(TopLevelTab.HOME.ordinal)
+            WidgetDeepLinkTarget.HISTORY -> pagerState.scrollToPage(TopLevelTab.HISTORY.ordinal)
+            WidgetDeepLinkTarget.USAGE -> pagerState.scrollToPage(TopLevelTab.USAGE.ordinal)
+            WidgetDeepLinkTarget.SETTINGS -> pagerState.scrollToPage(TopLevelTab.SETTINGS.ordinal)
+            WidgetDeepLinkTarget.VOLTAGE -> navigateTo(VoltageRoute)
+            WidgetDeepLinkTarget.CURRENT_CHARGING -> navigateTo(CurrentRoute(CurrentDirectionMode.CHARGING))
+            WidgetDeepLinkTarget.CURRENT_DISCHARGING -> navigateTo(CurrentRoute(CurrentDirectionMode.DISCHARGING))
+            WidgetDeepLinkTarget.WATTAGE -> navigateTo(WattageRoute)
+            WidgetDeepLinkTarget.TEMPERATURE -> navigateTo(TemperatureRoute)
+            WidgetDeepLinkTarget.DISCHARGE -> navigateTo(DischargeRoute())
+            WidgetDeepLinkTarget.HEALTH -> navigateTo(HealthRoute)
+        }
+        onDeepLinkConsumed()
     }
 
     val latestIsCharging by rememberUpdatedState(isCharging)
