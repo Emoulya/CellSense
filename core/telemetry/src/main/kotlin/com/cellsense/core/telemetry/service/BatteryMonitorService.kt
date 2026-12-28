@@ -19,6 +19,7 @@ import com.cellsense.core.domain.repository.BatteryHardwareSource
 import com.cellsense.core.domain.repository.ForegroundAppSource
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.UsageRepository
+import com.cellsense.core.domain.repository.WidgetRefresher
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.TemperatureUnit
 import com.cellsense.core.model.UserPreferences
@@ -51,6 +52,7 @@ class BatteryMonitorService : LifecycleService() {
     @Inject lateinit var preferencesDataSource: PreferencesDataSource
     @Inject lateinit var writeBuffer: TelemetryWriteBuffer
     @Inject lateinit var uiActivityMonitor: UiActivityTracker
+    @Inject lateinit var widgetRefresher: WidgetRefresher
     @Inject @IoDispatcher lateinit var ioDispatcher: CoroutineDispatcher
     @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
 
@@ -205,6 +207,14 @@ class BatteryMonitorService : LifecycleService() {
                             buildNotification(snapshot, currentPrefs.temperatureUnit),
                         )
                     }
+
+                    val forceWidget = forceFlush ||
+                        transition.closedChargingSession != null ||
+                        transition.closedDischargeSession != null ||
+                        transition.healthMeasurement != null
+                    runCatching {
+                        widgetRefresher.onTelemetrySnapshot(snapshot = snapshot, force = forceWidget)
+                    }.onFailure { Log.w(TAG, "Widget refresh failed", it) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name=".config.WidgetConfigActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".CellSenseWidget4x1Receiver"
+            android:exported="true"
+            android:label="@string/widget_name_4x1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cellsense_widget_4x1_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CellSenseWidget2x2Receiver"
+            android:exported="true"
+            android:label="@string/widget_name_2x2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cellsense_widget_2x2_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CellSenseWidget4x2Receiver"
+            android:exported="true"
+            android:label="@string/widget_name_4x2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cellsense_widget_4x2_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CellSenseWidget2x3Receiver"
+            android:exported="true"
+            android:label="@string/widget_name_2x3">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cellsense_widget_2x3_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CellSenseWidget4x4HealthReceiver"
+            android:exported="true"
+            android:label="@string/widget_name_4x4_health">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cellsense_widget_4x4_health_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CellSenseWidget4x4UsageReceiver"
+            android:exported="true"
+            android:label="@string/widget_name_4x4_usage">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cellsense_widget_4x4_usage_info" />
+        </receiver>
+    </application>
+
+</manifest>

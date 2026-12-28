@@ -9,6 +9,8 @@ import com.cellsense.core.database.dao.SessionDao
 import com.cellsense.core.datastore.PreferencesDataSource
 import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.domain.repository.SessionRepository
+import com.cellsense.core.domain.repository.WidgetRefreshReason
+import com.cellsense.core.domain.repository.WidgetRefresher
 import com.cellsense.core.model.ChargingSession
 import com.cellsense.core.model.DischargeSession
 import com.cellsense.core.model.HealthMeasurement
@@ -32,13 +34,31 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class DefaultSessionRepository @Inject constructor(
+class DefaultSessionRepository internal constructor(
     private val sessionDao: SessionDao,
     private val preferencesDataSource: PreferencesDataSource,
     private val telemetryRepository: BatteryTelemetryRepository,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    private val widgetRefresher: WidgetRefresher = WidgetRefresher.NoOp,
 ) : SessionRepository {
+
+    @Inject
+    constructor(
+        sessionDao: SessionDao,
+        preferencesDataSource: PreferencesDataSource,
+        telemetryRepository: BatteryTelemetryRepository,
+        widgetRefresher: WidgetRefresher,
+        @IoDispatcher ioDispatcher: CoroutineDispatcher,
+        @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
+    ) : this(
+        sessionDao,
+        preferencesDataSource,
+        telemetryRepository,
+        ioDispatcher,
+        defaultDispatcher,
+        widgetRefresher,
+    )
 
     private val _chargeHistoryEpoch = MutableStateFlow(0L)
     override val chargeHistoryEpoch: Flow<Long> = _chargeHistoryEpoch.asStateFlow()
@@ -205,6 +225,7 @@ class DefaultSessionRepository @Inject constructor(
         ensureCycleAccumulatorSeeded()
         sessionDao.clearAllChargingSessions()
         _chargeHistoryEpoch.update { it + 1L }
+        widgetRefresher.refreshAll(WidgetRefreshReason.SESSION_CLOSED)
     }
 
     override suspend fun getOngoingDischargeSession(): DischargeSession? = withContext(ioDispatcher) {
