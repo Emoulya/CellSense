@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_notif_channel_name">Telemetri Baterai CellSense</string>
+    <string name="telemetry_notif_channel_desc">Pembacaan listrik dan termal baterai secara langsung</string>
+    <string name="telemetry_notif_initializing">Menyiapkan telemetri baterai…</string>
+</resources>

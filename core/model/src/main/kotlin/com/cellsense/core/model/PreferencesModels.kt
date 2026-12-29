@@ -1,8 +1,18 @@
 package com.cellsense.core.model
 
+import java.util.Locale
+
 enum class AppLanguage(val tag: String) {
     ENGLISH("en"),
-    INDONESIAN("id"),
+    INDONESIAN("id");
+
+    companion object {
+        fun fromSystemDefault(locale: Locale = Locale.getDefault()): AppLanguage =
+            when (locale.language.lowercase(Locale.ROOT)) {
+                "id", "in" -> INDONESIAN
+                else -> ENGLISH
+            }
+    }
 }
 
 enum class TemperatureUnit {

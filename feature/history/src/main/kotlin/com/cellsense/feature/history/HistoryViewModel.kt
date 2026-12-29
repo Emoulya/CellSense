@@ -23,7 +23,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.ZoneId
@@ -46,6 +48,13 @@ class HistoryViewModel @Inject constructor(
     private val selectedMetric = MutableStateFlow(HistoryMetric.LEVEL)
     private val selectedPointIndex = MutableStateFlow<Int?>(null)
     private val showAllSessions = MutableStateFlow(false)
+    private val isVisibleFlow = MutableStateFlow(true)
+    @Volatile
+    private var lastFeed: HistoryFeed? = null
+
+    fun setVisible(visible: Boolean) {
+        isVisibleFlow.value = visible
+    }
 
     private data class ComputedHistoryBase(
         val uiState: HistoryUiState,
@@ -56,8 +65,20 @@ class HistoryViewModel @Inject constructor(
         val zone: ZoneId,
     )
 
+    private val activeFeedFlow = combine(
+        selectedRange,
+        isVisibleFlow,
+        ::Pair,
+    ).flatMapLatest { (range, isVisible) ->
+        if (isVisible) {
+            observeHistoryFeed(range).onEach { lastFeed = it }
+        } else {
+            flow { lastFeed?.let { emit(it) } }
+        }
+    }
+
     private val baseStateFlow = combine(
-        selectedRange.flatMapLatest { range -> observeHistoryFeed(range) },
+        activeFeedFlow,
         selectedRange,
         selectedMetric,
         settingsRepository.userPreferences,

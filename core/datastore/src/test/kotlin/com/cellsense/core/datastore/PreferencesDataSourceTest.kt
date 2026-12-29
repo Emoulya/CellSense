@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.Locale
 
 class PreferencesDataSourceTest {
 
@@ -28,14 +29,58 @@ class PreferencesDataSourceTest {
             scope = backgroundScope,
             produceFile = { corruptedFile },
         )
-        val ds = PreferencesDataSource(dataStore)
-        val recovered = ds.userPreferences.first()
-        assertEquals(com.cellsense.core.model.AppLanguage.ENGLISH, recovered.language)
+        val previousLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val ds = PreferencesDataSource(dataStore)
+            val recovered = ds.userPreferences.first()
+            assertEquals(com.cellsense.core.model.AppLanguage.ENGLISH, recovered.language)
 
-        ds.seedAccumulatedChargedMahIfNeeded(3_000.0)
-        ds.seedAccumulatedChargedMahIfNeeded(9_999.0)
-        ds.addChargedMah(1_500.0)
-        assertEquals(4_500.0, ds.accumulatedChargedMah.first(), 0.01)
+            ds.seedAccumulatedChargedMahIfNeeded(3_000.0)
+            ds.seedAccumulatedChargedMahIfNeeded(9_999.0)
+            ds.addChargedMah(1_500.0)
+            assertEquals(4_500.0, ds.accumulatedChargedMah.first(), 0.01)
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+    }
+
+    @Test
+    fun `userPreferences defaults language from system locale when unset`() = runTest {
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("id-ID"))
+            val idDataStore = PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("locale_id.preferences_pb") },
+            )
+            assertEquals(
+                com.cellsense.core.model.AppLanguage.INDONESIAN,
+                PreferencesDataSource(idDataStore).userPreferences.first().language,
+            )
+
+            Locale.setDefault(Locale.forLanguageTag("in-ID"))
+            val inDataStore = PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("locale_in.preferences_pb") },
+            )
+            assertEquals(
+                com.cellsense.core.model.AppLanguage.INDONESIAN,
+                PreferencesDataSource(inDataStore).userPreferences.first().language,
+            )
+
+            Locale.setDefault(Locale.US)
+            val enDataStore = PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("locale_en.preferences_pb") },
+            )
+            assertEquals(
+                com.cellsense.core.model.AppLanguage.ENGLISH,
+                PreferencesDataSource(enDataStore).userPreferences.first().language,
+            )
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
     }
 
     @Test

@@ -113,4 +113,67 @@ class HistoryViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun `HistoryViewModel pauses history feed collection while hidden and resumes when visible`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val now = System.currentTimeMillis()
+            val sampleA = TelemetrySample(1L, now - 60_000L, 50, 3900, 1_000_000L, 5_000, 320, ChargeStatus.CHARGING, true)
+            val sampleB = TelemetrySample(2L, now, 55, 3950, 1_100_000L, 5_500, 325, ChargeStatus.CHARGING, true)
+
+            val feedFlow = kotlinx.coroutines.flow.MutableSharedFlow<List<TelemetrySample>>(replay = 1)
+            feedFlow.tryEmit(listOf(sampleA))
+            var activeSubscribers = 0
+
+            val telemetryRepo = mockk<BatteryTelemetryRepository> {
+                every { observeHistorySamples(HistoryRange.SEVEN_DAYS) } returns kotlinx.coroutines.flow.flow {
+                    activeSubscribers += 1
+                    try {
+                        feedFlow.collect { emit(it) }
+                    } finally {
+                        activeSubscribers -= 1
+                    }
+                }
+            }
+            val sessionRepo = mockk<SessionRepository> {
+                every { observeChargingSessions(HistoryRange.SEVEN_DAYS) } returns flowOf(emptyList())
+            }
+            val settingsRepo = mockk<SettingsRepository> {
+                every { userPreferences } returns flowOf(UserPreferences(temperatureUnit = TemperatureUnit.CELSIUS))
+            }
+
+            val viewModel = HistoryViewModel(
+                observeHistoryFeed = ObserveHistoryFeedUseCase(telemetryRepo, sessionRepo),
+                settingsRepository = settingsRepo,
+                defaultDispatcher = testDispatcher,
+            )
+
+            val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, activeSubscribers)
+            assertEquals(1, viewModel.uiState.value.points.size)
+
+            viewModel.setVisible(false)
+            testScheduler.advanceUntilIdle()
+            assertEquals(0, activeSubscribers)
+            assertEquals(1, viewModel.uiState.value.points.size)
+
+            feedFlow.emit(listOf(sampleA, sampleB))
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.points.size)
+
+            viewModel.setVisible(true)
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, activeSubscribers)
+            assertEquals(2, viewModel.uiState.value.points.size)
+
+            collectJob.cancel()
+            testScheduler.advanceTimeBy(5_001L)
+            testScheduler.runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }

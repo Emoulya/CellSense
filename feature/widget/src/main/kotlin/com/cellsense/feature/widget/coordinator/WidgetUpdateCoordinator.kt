@@ -35,6 +35,7 @@ import com.cellsense.feature.widget.CellSenseWidget4x4UsageReceiver
 import com.cellsense.feature.widget.data.SharedWidgetTelemetry
 import com.cellsense.feature.widget.data.WidgetPreferencesStore
 import com.cellsense.feature.widget.data.WidgetStateBuilder
+import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -58,11 +59,11 @@ data class WidgetRefreshSignal(
 class WidgetUpdateCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesStore: WidgetPreferencesStore,
-    private val telemetryRepository: BatteryTelemetryRepository,
+    private val telemetryRepository: Lazy<BatteryTelemetryRepository>,
     private val hardwareSource: BatteryHardwareSource,
-    private val sessionRepository: SessionRepository,
-    private val usageRepository: UsageRepository,
-    private val settingsRepository: SettingsRepository,
+    private val sessionRepository: Lazy<SessionRepository>,
+    private val usageRepository: Lazy<UsageRepository>,
+    private val settingsRepository: Lazy<SettingsRepository>,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @ApplicationScope private val applicationScope: CoroutineScope,
 ) : WidgetRefresher {
@@ -104,11 +105,11 @@ class WidgetUpdateCoordinator @Inject constructor(
                 return@withLock recheck
             }
             val loaded = WidgetStateBuilder.loadSharedTelemetry(
-                telemetryRepository = telemetryRepository,
+                telemetryRepository = telemetryRepository.get(),
                 hardwareSource = hardwareSource,
-                sessionRepository = sessionRepository,
-                usageRepository = usageRepository,
-                settingsRepository = settingsRepository,
+                sessionRepository = sessionRepository.get(),
+                usageRepository = usageRepository.get(),
+                settingsRepository = settingsRepository.get(),
                 prefetchedSnapshot = prefetchedSnapshot,
                 nowMs = nowMs,
             )
