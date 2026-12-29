@@ -60,6 +60,7 @@ fun ChargingSessionEntity.toDomain(): ChargingSession = ChargingSession(
     pluggedType = PluggedType.entries.firstOrNull { it.name == pluggedTypeName } ?: PluggedType.NONE,
     isValidForHealth = isValidForHealth,
     isOngoing = isOngoing,
+    powerWeightedMs = powerWeightedMs,
 )
 
 fun ChargingSession.toEntity(): ChargingSessionEntity = ChargingSessionEntity(
@@ -79,6 +80,7 @@ fun ChargingSession.toEntity(): ChargingSessionEntity = ChargingSessionEntity(
     pluggedTypeName = pluggedType.name,
     isValidForHealth = isValidForHealth,
     isOngoing = isOngoing,
+    powerWeightedMs = powerWeightedMs,
 )
 
 fun DischargeSessionEntity.toDomain(): DischargeSession = DischargeSession(
@@ -97,6 +99,7 @@ fun DischargeSessionEntity.toDomain(): DischargeSession = DischargeSession(
     screenOffUsedMah = screenOffUsedMah,
     screenOffDropPct = screenOffDropPct,
     isOngoing = isOngoing,
+    tempWeightedMs = tempWeightedMs,
 )
 
 fun DischargeSession.toEntity(): DischargeSessionEntity = DischargeSessionEntity(
@@ -115,6 +118,7 @@ fun DischargeSession.toEntity(): DischargeSessionEntity = DischargeSessionEntity
     screenOffUsedMah = screenOffUsedMah,
     screenOffDropPct = screenOffDropPct,
     isOngoing = isOngoing,
+    tempWeightedMs = tempWeightedMs,
 )
 
 fun HealthMeasurementEntity.toDomain(): HealthMeasurement = HealthMeasurement(

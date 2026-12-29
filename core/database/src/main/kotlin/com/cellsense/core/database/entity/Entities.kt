@@ -48,6 +48,7 @@ data class ChargingSessionEntity(
     val pluggedTypeName: String,
     val isValidForHealth: Boolean,
     val isOngoing: Boolean,
+    val powerWeightedMs: Long = 0L,
 )
 
 @Entity(
@@ -73,6 +74,7 @@ data class DischargeSessionEntity(
     val screenOffUsedMah: Double,
     val screenOffDropPct: Int,
     val isOngoing: Boolean,
+    val tempWeightedMs: Long = 0L,
 )
 
 @Entity(

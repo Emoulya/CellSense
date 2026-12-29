@@ -102,6 +102,7 @@ data class BatterySnapshot(
     val hardwareCycleCount: Int?,
     val systemChargeTimeRemainingMs: Long?,
     val isScreenOn: Boolean,
+    val elapsedRealtimeMs: Long = 0L,
 ) {
     val currentMa: Int get() = (normalizedCurrentUa / 1_000L).toInt()
     val powerWatts: Float get() = powerMw / 1_000f
@@ -143,6 +144,7 @@ data class ChargingSession(
     val pluggedType: PluggedType,
     val isValidForHealth: Boolean,
     val isOngoing: Boolean,
+    val powerWeightedMs: Long = 0L,
 ) {
     val durationMs: Long get() = (endTimeMs - startTimeMs).coerceAtLeast(0L)
 }
@@ -163,6 +165,7 @@ data class DischargeSession(
     val screenOffUsedMah: Double,
     val screenOffDropPct: Int,
     val isOngoing: Boolean,
+    val tempWeightedMs: Long = 0L,
 ) {
     val durationMs: Long get() = (endTimeMs - startTimeMs).coerceAtLeast(0L)
     val droppedPct: Int get() = (startLevelPct - endLevelPct).coerceAtLeast(0)

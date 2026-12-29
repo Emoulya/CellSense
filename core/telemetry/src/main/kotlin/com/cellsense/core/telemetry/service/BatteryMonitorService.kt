@@ -154,20 +154,28 @@ class BatteryMonitorService : LifecycleService() {
                         lastSnapshot?.isScreenOn != snapshot.isScreenOn
                     lastSnapshot = snapshot
 
-                    writeBuffer.append(snapshot, forceFlush = forceFlush)
+                    try {
+                        writeBuffer.append(snapshot, forceFlush = forceFlush)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Telemetry buffer append failed", e)
+                    }
 
                     transition.closedChargingSession?.let { sessionRepository.saveChargingSession(it) }
                     transition.closedDischargeSession?.let { sessionRepository.saveDischargeSession(it) }
                     transition.healthMeasurement?.let { sessionRepository.saveHealthMeasurement(it) }
 
+                    val clockMs = if (snapshot.elapsedRealtimeMs > 0L) snapshot.elapsedRealtimeMs else snapshot.timestampMs
                     val isNewSession = (transition.updatedChargingSession?.id == 0L) ||
                         (transition.updatedDischargeSession?.id == 0L)
                     val shouldSaveOngoing = forceFlush ||
                         isNewSession ||
-                        (snapshot.timestampMs - lastSessionSaveMs) >= 30_000L
+                        (clockMs - lastSessionSaveMs) >= 30_000L ||
+                        clockMs < lastSessionSaveMs
 
                     if (shouldSaveOngoing) {
-                        lastSessionSaveMs = snapshot.timestampMs
+                        lastSessionSaveMs = clockMs
                         transition.updatedChargingSession?.let { session ->
                             val savedId = sessionRepository.saveChargingSession(session)
                             if (session.id == 0L && savedId > 0L) {
@@ -200,8 +208,8 @@ class BatteryMonitorService : LifecycleService() {
                         }
                     }
 
-                    if (forceFlush || (snapshot.timestampMs - lastNotificationUpdateMs) >= 15_000L) {
-                        lastNotificationUpdateMs = snapshot.timestampMs
+                    if (forceFlush || (clockMs - lastNotificationUpdateMs) >= 15_000L || clockMs < lastNotificationUpdateMs) {
+                        lastNotificationUpdateMs = clockMs
                         notificationManager.notify(
                             NOTIFICATION_ID,
                             buildNotification(snapshot, currentPrefs.temperatureUnit),

@@ -2,62 +2,63 @@ package com.cellsense.core.telemetry.source
 
 /**
  * Computes a Coulomb-counter reference current (µA) over >= 10s charge-counter windows.
- * Keeps the baseline anchor fixed until >= 10s elapses, synchronizes concurrent callers,
- * and retains a short-lived fresh reference across sub-10s ticks and idle quantized steps.
+ * Uses monotonic time when provided so wall-clock adjustments cannot stall or corrupt windows.
  */
 internal class CoulombReferenceTracker {
     private val lock = Any()
     private var anchorChargeCounterUah: Long = -1L
-    private var anchorTimeMs: Long = 0L
+    private var anchorClockMs: Long = 0L
     private var lastIsCharging: Boolean? = null
     private var lastReferenceUa: Long? = null
-    private var lastReferenceTimeMs: Long = 0L
+    private var lastReferenceClockMs: Long = 0L
 
     fun updateAndGetReferenceUa(
         chargeCounterUah: Long,
         nowMs: Long,
         isActivelyCharging: Boolean,
+        monotonicMs: Long = nowMs,
     ): Long? = synchronized(lock) {
         if (chargeCounterUah <= 0L) return null
+        val clockMs = if (monotonicMs > 0L) monotonicMs else nowMs
 
         if (lastIsCharging != null && lastIsCharging != isActivelyCharging) {
             anchorChargeCounterUah = chargeCounterUah
-            anchorTimeMs = nowMs
+            anchorClockMs = clockMs
             lastIsCharging = isActivelyCharging
             lastReferenceUa = null
-            lastReferenceTimeMs = 0L
+            lastReferenceClockMs = 0L
             return null
         }
         lastIsCharging = isActivelyCharging
 
-        if (anchorChargeCounterUah <= 0L || nowMs < anchorTimeMs) {
+        if (anchorChargeCounterUah <= 0L || clockMs < anchorClockMs) {
             anchorChargeCounterUah = chargeCounterUah
-            anchorTimeMs = nowMs
+            anchorClockMs = clockMs
             return null
         }
 
-        val dtMs = nowMs - anchorTimeMs
+        val dtMs = clockMs - anchorClockMs
         if (dtMs < MIN_WINDOW_MS) {
-            return freshLastReference(nowMs)
+            return freshLastReference(clockMs)
         }
 
         val dqUah = chargeCounterUah - anchorChargeCounterUah
         val dtHours = dtMs / 3_600_000.0
         anchorChargeCounterUah = chargeCounterUah
-        anchorTimeMs = nowMs
+        anchorClockMs = clockMs
 
         if (dqUah != 0L && dtHours > 0.0) {
             val computed = (dqUah / dtHours).toLong()
             lastReferenceUa = computed
-            lastReferenceTimeMs = nowMs
+            lastReferenceClockMs = clockMs
             return computed
         }
 
-        return freshLastReference(nowMs)
+        return freshLastReference(clockMs)
     }
 
-    private fun freshLastReference(nowMs: Long): Long? =
-        lastReferenceUa?.takeIf { (nowMs - lastReferenceTimeMs) in 0L..REFERENCE_TTL_MS }
+    private fun freshLastReference(clockMs: Long): Long? =
+        lastReferenceUa?.takeIf { (clockMs - lastReferenceClockMs) in 0L..REFERENCE_TTL_MS }
 
     companion object {
         internal const val MIN_WINDOW_MS = 10_000L

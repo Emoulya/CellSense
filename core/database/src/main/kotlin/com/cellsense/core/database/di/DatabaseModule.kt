@@ -26,7 +26,10 @@ object DatabaseModule {
         CellSenseDatabase::class.java,
         "cellsense_telemetry.db",
     )
-        .addMigrations(CellSenseDatabase.MIGRATION_1_2)
+        .addMigrations(
+            CellSenseDatabase.MIGRATION_1_2,
+            CellSenseDatabase.MIGRATION_2_3,
+        )
         .build()
 
     @Provides
