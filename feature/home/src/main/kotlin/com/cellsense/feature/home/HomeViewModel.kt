@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.common.math.EmaFilter
+import com.cellsense.core.common.math.HistoricalDrainRateCalculator
 import com.cellsense.core.common.math.LttbDownsampler
 import com.cellsense.core.common.math.RateAndLifeEstimator
 import com.cellsense.core.designsystem.components.ChartPoint
@@ -164,15 +165,9 @@ class HomeViewModel @Inject constructor(
         isIgnoringBatteryOptimizations: Boolean,
         hasDismissedBatteryAlert: Boolean,
     ): HomeUiState {
-        val historicalOnRates = bundle.recentDischarges
-            .filter { it.screenOnDurationMs >= 300_000L }
-            .map { (it.screenOnDropPct.toDouble() / (it.screenOnDurationMs / 3_600_000.0)) }
-        val historicalOffRates = bundle.recentDischarges
-            .filter { it.screenOffDurationMs >= 600_000L }
-            .map { (it.screenOffDropPct.toDouble() / (it.screenOffDurationMs / 3_600_000.0)) }
-
-        val avgOnRate = historicalOnRates.takeIf { it.isNotEmpty() }?.average() ?: 8.5
-        val avgOffRate = historicalOffRates.takeIf { it.isNotEmpty() }?.average() ?: 1.4
+        val historicalRates = HistoricalDrainRateCalculator.compute(bundle.recentDischarges)
+        val avgOnRate = historicalRates.screenOnPctPerHr
+        val avgOffRate = historicalRates.screenOffPctPerHr
 
         val rawEstimate = RateAndLifeEstimator.estimate(
             currentLevelPct = snapshot.levelPercent,
