@@ -208,6 +208,16 @@ class HomeViewModel @Inject constructor(
         } else {
             bundle.latestDischarge?.startTimeMs ?: (snapshot.timestampMs - 60_000L)
         }
+        val activeEndMs = if (isCharging) {
+            bundle.latestCharging?.endTimeMs ?: snapshot.timestampMs
+        } else {
+            bundle.latestDischarge?.endTimeMs ?: snapshot.timestampMs
+        }
+        val isSessionLive = prefs.isBackgroundMonitorEnabled &&
+            (if (isCharging) bundle.latestCharging?.isOngoing == true else bundle.latestDischarge?.isOngoing == true) &&
+            (snapshot.timestampMs - activeEndMs) in 0L..ACTIVE_SESSION_MAX_AGE_MS
+        val effectiveEndMs = if (isSessionLive) snapshot.timestampMs else activeEndMs
+        val durationMs = (effectiveEndMs - activeStartMs).coerceAtLeast(0L)
 
         val sessionSamples = bundle.samples.filter {
             it.timestampMs >= activeStartMs &&
@@ -255,7 +265,6 @@ class HomeViewModel @Inject constructor(
         val maxTempC = ((sessionSamples.maxOfOrNull { it.temperatureCelsius } ?: snapshot.temperatureCelsius) + 3f)
             .coerceAtLeast(40f)
 
-        val durationMs = (snapshot.timestampMs - activeStartMs).coerceAtLeast(0L)
         val startClockLabel = Instant.ofEpochMilli(activeStartMs)
             .atZone(ZoneId.systemDefault())
             .format(timeFormatter)
@@ -453,4 +462,8 @@ class HomeViewModel @Inject constructor(
         val recentDischarges: List<DischargeSession>,
         val samples: List<TelemetrySample>,
     )
+
+    companion object {
+        private const val ACTIVE_SESSION_MAX_AGE_MS = 10 * 60_000L
+    }
 }

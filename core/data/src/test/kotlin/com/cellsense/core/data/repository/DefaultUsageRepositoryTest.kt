@@ -116,8 +116,8 @@ class DefaultUsageRepositoryTest {
                 AppDrainDailyEntity(today, DefaultUsageRepository.SYSTEM_BACKGROUND_PKG, "System & Background", 11_220_000L, 1_400.0, true, attributionVersion = 1),
                 AppDrainDailyEntity(today, "com.mi.android.globallauncher", "POCO Launcher", 1_320_000L, 150.0, false, attributionVersion = 1),
                 AppDrainDailyEntity(today, "com.tiktok", "TikTok", 7_200_000L, 600.0, false, measuredForegroundMs = 3_600_000L, attributionVersion = 2),
-                // BRImo outlier: 41 mAh recorded inside 60s measured foreground (2,460 mA > 1,500 mA limit)
-                AppDrainDailyEntity(today, "id.co.bri.brimo", "BRImo", 60_000L, 41.0, false, measuredForegroundMs = 60_000L, attributionVersion = 2),
+                // BRImo outlier: 80 mAh recorded inside 60s measured foreground (4,800 mA > 4,000 mA limit)
+                AppDrainDailyEntity(today, "id.co.bri.brimo", "BRImo", 60_000L, 80.0, false, measuredForegroundMs = 60_000L, attributionVersion = 2),
             ),
         )
         // DB ticks had HIGHER screenOnMs (25M ms due to lockscreen) than replay (20M ms): must NOT use max()!
@@ -209,10 +209,10 @@ class DefaultUsageRepositoryTest {
             assertEquals(600.0, tiktok.measuredMah, 0.01)
             assertEquals(1_200.0, tiktok.estimatedMah, 0.5)
 
-            // BRImo outlier flagged and excluded from ranking estimate
+            // BRImo outlier flagged while preserving measuredMah for honest display
             val brimo = byPkg["id.co.bri.brimo"]!!
             assertTrue(brimo.isOutlier)
-            assertEquals(0.0, brimo.estimatedMah, 0.01)
+            assertEquals(80.0, brimo.estimatedMah, 0.01)
 
             // Legacy launcher/system folded to Screen-off Standby vs interactive System & Launcher
             assertTrue("com.mi.android.globallauncher" !in byPkg)
