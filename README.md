@@ -34,8 +34,10 @@
 - **App Usage Attribution**
   - `7-day` interactive bar chart plus daily **By drain** and **By time** app breakdown backed by Android `UsageStatsManager` + live power telemetry.
   - Per-app detail page showing screen time, share of screen time, estimated battery consumption (`mAh`), app opens, last used timestamp, drain rate in use, and hourly activity chart.
+- **Home Screen Widgets (`:feature:widget`, Jetpack Glance `1.2.0`)**
+  - Six responsive widget presets (`4×1`, `2×2`, `4×2`, `2×3`, `4×4 Sessions & Health`, and `4×4 App Drain`) with live segmented gauge / LTTB sparkline bitmaps, tap-to-open deep links, and per-instance `WidgetConfigActivity` (theme & background opacity).
 - **Settings & Personalization**
-  - In-app language switcher (`English` / `Bahasa Indonesia`), theme selector (`System` / `Light` / `Dark`), temperature unit (`°C` / `°F`), current polarity & scale calibration (`Auto` / `Standard` / `Inverted`), dual-cell series multiplier (`1x` / `2x`), background monitor toggle, and local data management.
+  - In-app language switcher (`English` / `Bahasa Indonesia`, defaulting to device locale on first launch), theme selector (`System` / `Light` / `Dark`), temperature unit (`°C` / `°F`), current polarity & scale calibration (`Auto` / `Standard` / `Inverted`), dual-cell series multiplier (`1x` / `2x`), background monitor toggle, and local data management.
 
 ### Permissions
 
@@ -44,21 +46,22 @@
 | `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_SPECIAL_USE` | Keeps the 1-second battery telemetry logger (`BatteryMonitorService`) active while monitoring is enabled. |
 | `POST_NOTIFICATIONS` | Displays the ongoing live battery status notification while the foreground monitor runs (Android 13+). |
 | `RECEIVE_BOOT_COMPLETED` | Automatically resumes battery telemetry logging after device reboot when background monitoring is enabled. |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optionally lets users exempt CellSense from aggressive Doze/OEM background killing so continuous telemetry stays reliable. |
 | `PACKAGE_USAGE_STATS` *(optional)* | Reads local `UsageEvents` (`UsageStatsManager`) to calculate foreground screen time and attribute per-app battery drain. |
 
 ### Architecture & Tech Stack
 
-- **Multi-module Clean Architecture**
+- **Multi-module Clean Architecture (17 Gradle modules)**
   - `:app` — Application shell, Navigation 3 routes, splash & theme/locale host
-  - `:core:model`, `:core:common`, `:core:domain` — Domain models, LTTB/EMA/Coulomb/rate math, repository contracts & use cases
-  - `:core:database`, `:core:datastore`, `:core:telemetry`, `:core:data` — Room (`2.8.5`), DataStore (`1.3.0`), `BatteryManager` / `UsageStatsManager` sources, `TelemetryWriteBuffer`, WorkManager retention worker
+  - `:core:model`, `:core:common`, `:core:domain` — Domain models, LTTB/EMA/Coulomb/drain-rate/session-energy math, repository contracts & use cases
+  - `:core:database`, `:core:datastore`, `:core:telemetry`, `:core:data` — Room (`2.8.5`, schema v3), DataStore (`1.3.0`), `BatteryManager` / `UsageStatsManager` sources, `TelemetryWriteBuffer`, WorkManager retention worker
   - `:core:designsystem`, `:core:ui` — Custom Canvas lab charts, custom vector icons (`CellSenseIcons`), bilingual localized strings (`en` / `in`)
-  - `:feature:home`, `:feature:metrics`, `:feature:sessions`, `:feature:history`, `:feature:usage`, `:feature:settings`
+  - `:feature:home`, `:feature:metrics`, `:feature:sessions`, `:feature:history`, `:feature:usage`, `:feature:settings`, `:feature:widget`
   - `build-logic` — Gradle convention plugins & version catalog (`gradle/libs.versions.toml`)
 - **Specifications & Libraries**
   - **Min SDK:** `26` (Android 8.0) · **Target SDK:** `36` · **Compile SDK:** `37`
   - **Language & Build:** Kotlin `2.3.21` · Android Gradle Plugin `9.4.0` · JVM Target `21`
-  - **UI & Navigation:** Jetpack Compose (BOM `2026.09.00`), Material 3, Navigation 3 (`1.2.2`)
+  - **UI & Navigation:** Jetpack Compose (BOM `2026.09.00`), Material 3, Navigation 3 (`1.2.2`), Jetpack Glance (`1.2.0`)
   - **DI & Async:** Hilt (`2.60.1`), Kotlin Coroutines (`1.11.0`), WorkManager (`2.12.0`)
   - **Testing:** JUnit 4, MockK, Turbine, Robolectric, Roborazzi (`1.78.0`) screenshot regression tests
 
@@ -106,8 +109,10 @@ Distributed under the [MIT License](LICENSE).
 - **Rincian Pemakaian Aplikasi (App Usage)**
   - Grafik batang `7 hari` serta daftar **Menurut daya (By drain)** dan **Menurut waktu (By time)** menggunakan `UsageStatsManager` Android dan telemetri daya perangkat.
   - Halaman detail tiap aplikasi berisi durasi layar, porsi screen time, estimasi konsumsi baterai (`mAh`), jumlah dibuka, terakhir digunakan, laju drain saat dipakai, dan grafik aktivitas.
+- **Widget Layar Utama (`:feature:widget`, Jetpack Glance `1.2.0`)**
+  - Enam preset widget responsif (`4×1`, `2×2`, `4×2`, `2×3`, `4×4 Sessions & Health`, dan `4×4 App Drain`) dengan bitmap segmented gauge / sparkline LTTB, *deep-link* langsung ke halaman detail, serta `WidgetConfigActivity` per instance (tema & opasitas latar).
 - **Setelan & Personalisasi**
-  - Pengalih bahasa di dalam aplikasi (`English` / `Bahasa Indonesia`), tema (`Sistem` / `Terang` / `Gelap`), satuan suhu (`°C` / `°F`), kalibrasi polaritas & skala arus (`Auto` / `Standard` / `Inverted`), pengali sel ganda (`1x` / `2x`), kontrol layanan latar belakang, serta pengelolaan data lokal.
+  - Pengalih bahasa di dalam aplikasi (`English` / `Bahasa Indonesia`, mengikuti bahasa sistem saat peluncuran pertama), tema (`Sistem` / `Terang` / `Gelap`), satuan suhu (`°C` / `°F`), kalibrasi polaritas & skala arus (`Auto` / `Standard` / `Inverted`), pengali sel ganda (`1x` / `2x`), kontrol layanan latar belakang, serta pengelolaan data lokal.
 
 ### Izin Aplikasi
 
@@ -116,21 +121,22 @@ Distributed under the [MIT License](LICENSE).
 | `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_SPECIAL_USE` | Menjalankan layanan pencatat telemetri 1 detik (`BatteryMonitorService`) saat pemantauan latar belakang diaktifkan. |
 | `POST_NOTIFICATIONS` | Menampilkan notifikasi status baterai aktif saat layanan pemantauan berjalan (Android 13+). |
 | `RECEIVE_BOOT_COMPLETED` | Melanjutkan pencatatan telemetri otomatis setelah perangkat dinyalakan ulang jika pemantauan diaktifkan. |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Opsional untuk mengecualikan CellSense dari pembatasan Doze/OEM yang agresif agar pencatatan telemetri tetap kontinu. |
 | `PACKAGE_USAGE_STATS` *(opsional)* | Membaca `UsageEvents` lokal (`UsageStatsManager`) untuk menghitung screen time dan estimasi konsumsi baterai per aplikasi. |
 
 ### Arsitektur & Teknologi
 
-- **Clean Architecture Multi-Modul**
+- **Clean Architecture Multi-Modul (17 modul Gradle)**
   - `:app` — Shell aplikasi, rute Navigation 3, splash screen, serta host tema & bahasa
-  - `:core:model`, `:core:common`, `:core:domain` — Model domain, perhitungan LTTB/EMA/Coulomb/estimasi laju, antarmuka repository & use case
-  - `:core:database`, `:core:datastore`, `:core:telemetry`, `:core:data` — Room (`2.8.5`), DataStore (`1.3.0`), sumber `BatteryManager` & `UsageStatsManager`, `TelemetryWriteBuffer`, serta worker retensi WorkManager
+  - `:core:model`, `:core:common`, `:core:domain` — Model domain, perhitungan LTTB/EMA/Coulomb/laju drain/energi sesi, antarmuka repository & use case
+  - `:core:database`, `:core:datastore`, `:core:telemetry`, `:core:data` — Room (`2.8.5`, skema v3), DataStore (`1.3.0`), sumber `BatteryManager` & `UsageStatsManager`, `TelemetryWriteBuffer`, serta worker retensi WorkManager
   - `:core:designsystem`, `:core:ui` — Komponen grafik Canvas, ikon vektor kustom (`CellSenseIcons`), dan resource teks dwibahasa (`en` / `in`)
-  - `:feature:home`, `:feature:metrics`, `:feature:sessions`, `:feature:history`, `:feature:usage`, `:feature:settings`
+  - `:feature:home`, `:feature:metrics`, `:feature:sessions`, `:feature:history`, `:feature:usage`, `:feature:settings`, `:feature:widget`
   - `build-logic` — Convention plugin Gradle & Version Catalog (`gradle/libs.versions.toml`)
 - **Spesifikasi & Pustaka**
   - **Min SDK:** `26` (Android 8.0) · **Target SDK:** `36` · **Compile SDK:** `37`
   - **Bahasa & Build:** Kotlin `2.3.21` · Android Gradle Plugin `9.4.0` · JVM Target `21`
-  - **UI & Navigasi:** Jetpack Compose (BOM `2026.09.00`), Material 3, Navigation 3 (`1.2.2`)
+  - **UI & Navigasi:** Jetpack Compose (BOM `2026.09.00`), Material 3, Navigation 3 (`1.2.2`), Jetpack Glance (`1.2.0`)
   - **DI & Asinkron:** Hilt (`2.60.1`), Kotlin Coroutines (`1.11.0`), WorkManager (`2.12.0`)
   - **Pengujian:** JUnit 4, MockK, Turbine, Robolectric, dan tes regresi visual Roborazzi (`1.78.0`)
 

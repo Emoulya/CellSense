@@ -27,7 +27,8 @@ captures/
 keystore.properties
 *.pepk
 
-# Release binaries & internal audit notes
+# Local helper scripts & internal audit notes
+install.ps1
 *.apk
 *.aab
 CELLSENSE_AUDIT*.md
