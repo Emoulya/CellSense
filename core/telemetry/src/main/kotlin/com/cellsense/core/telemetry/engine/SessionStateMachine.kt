@@ -12,7 +12,8 @@ import kotlin.math.abs
 
 /**
  * Deterministic state machine tracking continuous ChargingSession and DischargeSession windows,
- * Screen-On vs Screen-Off drain partitioning, and Coulomb-counter health measurement generation.
+ * Screen-On vs Screen-Off drain partitioning, time-weighted averages, and Coulomb-counter
+ * health measurement generation.
  */
 class SessionStateMachine(
     private val initialChargingSession: ChargingSession? = null,
@@ -36,17 +37,11 @@ class SessionStateMachine(
     private var activeCharging: ChargingSession? = initialChargingSession
     private var activeDischarge: DischargeSession? = initialDischargeSession
     private var previousSnapshot: BatterySnapshot? = null
-    private var chargingPowerSamples = 0
-    private var chargingPowerSumWatts = 0.0
-    private var dischargeTempSamples = 0
-    private var dischargeTempSumC = 0.0
     private var fullHealthRecordedForSession = false
     private var suppressChargingUntilDisconnect = false
 
     fun clearOngoingChargingSession() {
         activeCharging = null
-        chargingPowerSamples = 0
-        chargingPowerSumWatts = 0.0
         fullHealthRecordedForSession = false
         if (previousSnapshot?.isActivelyCharging == true) {
             suppressChargingUntilDisconnect = true
@@ -82,8 +77,6 @@ class SessionStateMachine(
                 if (gap > MAX_BRIDGED_GAP_MS || gap < 0L || isBrokenContinuity) {
                     staleClosedCharging = ongoing.copy(isOngoing = false)
                     activeCharging = null
-                    chargingPowerSamples = 0
-                    chargingPowerSumWatts = 0.0
                     fullHealthRecordedForSession = false
                 }
             }
@@ -94,8 +87,6 @@ class SessionStateMachine(
                 if (gap > MAX_BRIDGED_GAP_MS || gap < 0L || isBrokenContinuity) {
                     staleClosedDischarge = ongoing.copy(isOngoing = false)
                     activeDischarge = null
-                    dischargeTempSamples = 0
-                    dischargeTempSumC = 0.0
                 }
             }
         }
@@ -112,7 +103,7 @@ class SessionStateMachine(
             }
         }
 
-        val rawDtMs = if (prev != null) snapshot.timestampMs - prev.timestampMs else 0L
+        val rawDtMs = if (prev != null) computeRawDtMs(prev, snapshot) else 0L
         val isNormalStep = rawDtMs in 1L..MAX_INTEGRATION_GAP_MS
         val bridgedGapMah = if (!isNormalStep) {
             bridgeLongGapDrainMah(prev, snapshot, rawDtMs, calibration)
@@ -128,12 +119,11 @@ class SessionStateMachine(
         val wasScreenOn = prev?.isScreenOn ?: snapshot.isScreenOn
         val dtHours = dtMs / 3_600_000.0
 
-        val avgCurrentMa = if (prev != null && isNormalStep) {
-            ((abs(prev.normalizedCurrentUa) + abs(snapshot.normalizedCurrentUa)) / 2.0) / 1_000.0
-        } else {
-            abs(snapshot.normalizedCurrentUa) / 1_000.0
-        }
-        val stepMah = bridgedGapMah ?: if (isNormalStep) avgCurrentMa * dtHours else 0.0
+        val isPureBatteryDischarge = snapshot.status == ChargeStatus.DISCHARGING &&
+            snapshot.pluggedType == PluggedType.NONE
+        val prevWasPureDischarge = prev != null &&
+            prev.status == ChargeStatus.DISCHARGING &&
+            prev.pluggedType == PluggedType.NONE
 
         if (snapshot.isActivelyCharging) {
             var closedDischarge: DischargeSession? = null
@@ -143,8 +133,6 @@ class SessionStateMachine(
                     isOngoing = false,
                 )
                 activeDischarge = null
-                dischargeTempSamples = 0
-                dischargeTempSumC = 0.0
             }
 
             if (suppressChargingUntilDisconnect) {
@@ -162,10 +150,20 @@ class SessionStateMachine(
                 )
             }
 
+            val curPowerW = abs(snapshot.powerWatts).toDouble()
+            val curTempC = snapshot.temperatureCelsius.toDouble()
+            val chargeStepMah = when {
+                isNormalStep && prev != null && prev.isActivelyCharging -> {
+                    val prevPos = prev.normalizedCurrentUa.coerceAtLeast(0L)
+                    val curPos = snapshot.normalizedCurrentUa.coerceAtLeast(0L)
+                    (((prevPos + curPos) / 2.0) / 1_000.0) * dtHours
+                }
+                isNormalStep -> (snapshot.normalizedCurrentUa.coerceAtLeast(0L) / 1_000.0) * dtHours
+                else -> 0.0
+            }
+
             val currentCharging = activeCharging
             val updatedCharging = if (currentCharging == null) {
-                chargingPowerSamples = 1
-                chargingPowerSumWatts = abs(snapshot.powerWatts).toDouble()
                 fullHealthRecordedForSession = false
                 ChargingSession(
                     startTimeMs = snapshot.timestampMs,
@@ -175,20 +173,35 @@ class SessionStateMachine(
                     startChargeCounterUah = snapshot.chargeCounterUah,
                     endChargeCounterUah = snapshot.chargeCounterUah,
                     integratedMah = 0.0,
-                    avgPowerWatts = abs(snapshot.powerWatts).toDouble(),
-                    peakPowerWatts = abs(snapshot.powerWatts).toDouble(),
+                    avgPowerWatts = curPowerW,
+                    peakPowerWatts = curPowerW,
                     peakPowerLevelPct = snapshot.levelPercent,
-                    maxTempC = snapshot.temperatureCelsius.toDouble(),
+                    maxTempC = curTempC,
                     peakTempLevelPct = snapshot.levelPercent,
                     pluggedType = snapshot.pluggedType,
                     isValidForHealth = false,
                     isOngoing = true,
+                    powerWeightedMs = 0L,
                 )
             } else {
-                chargingPowerSamples += 1
-                chargingPowerSumWatts += abs(snapshot.powerWatts).toDouble()
-                val curPowerW = abs(snapshot.powerWatts).toDouble()
-                val curTempC = snapshot.temperatureCelsius.toDouble()
+                val prevWeightMs = if (currentCharging.powerWeightedMs > 0L) {
+                    currentCharging.powerWeightedMs
+                } else {
+                    currentCharging.durationMs
+                }
+                val addedWeightMs = if (isNormalStep) dtMs else 0L
+                val stepAvgPower = if (prev != null && isNormalStep && prev.isActivelyCharging) {
+                    (abs(prev.powerWatts).toDouble() + curPowerW) / 2.0
+                } else {
+                    curPowerW
+                }
+                val newWeightMs = prevWeightMs + addedWeightMs
+                val newAvgPower = if (newWeightMs > 0L) {
+                    ((currentCharging.avgPowerWatts * prevWeightMs) + (stepAvgPower * addedWeightMs)) / newWeightMs
+                } else {
+                    curPowerW
+                }
+
                 val newPeakPower = if (curPowerW >= currentCharging.peakPowerWatts) curPowerW else currentCharging.peakPowerWatts
                 val newPeakPowerLvl = if (curPowerW >= currentCharging.peakPowerWatts) snapshot.levelPercent else currentCharging.peakPowerLevelPct
                 val newMaxTemp = if (curTempC >= currentCharging.maxTempC) curTempC else currentCharging.maxTempC
@@ -199,8 +212,8 @@ class SessionStateMachine(
                     endTimeMs = snapshot.timestampMs,
                     endLevelPct = maxOf(currentCharging.endLevelPct, snapshot.levelPercent),
                     endChargeCounterUah = endQ,
-                    integratedMah = currentCharging.integratedMah + stepMah,
-                    avgPowerWatts = chargingPowerSumWatts / chargingPowerSamples,
+                    integratedMah = currentCharging.integratedMah + chargeStepMah,
+                    avgPowerWatts = newAvgPower,
                     peakPowerWatts = newPeakPower,
                     peakPowerLevelPct = newPeakPowerLvl,
                     maxTempC = newMaxTemp,
@@ -208,11 +221,11 @@ class SessionStateMachine(
                     pluggedType = snapshot.pluggedType,
                     isValidForHealth = (maxOf(currentCharging.endLevelPct, snapshot.levelPercent) - currentCharging.startLevelPct) >=
                         CoulombHealthCalculator.MIN_VALID_DELTA_SOC,
+                    powerWeightedMs = newWeightMs,
                 )
             }
             activeCharging = updatedCharging
 
-            // Emit health measurement once upon reaching 100% if session spans >= 20%
             val fullMeasurement = if (
                 snapshot.status == ChargeStatus.FULL &&
                 !fullHealthRecordedForSession &&
@@ -238,48 +251,42 @@ class SessionStateMachine(
                 isDrainMeasured = false,
                 monitoredDeltaMs = dtMs,
             )
-        } else {
-            // Discharging or Not Charging
+        } else if (isPureBatteryDischarge) {
             suppressChargingUntilDisconnect = false
-            val isPureBatteryDischarge = snapshot.status == ChargeStatus.DISCHARGING &&
-                snapshot.pluggedType == PluggedType.NONE &&
-                dtMs > 0L
-            val effectiveDrainMah = if (isPureBatteryDischarge) stepMah else 0.0
-            var closedCharging: ChargingSession? = null
-            var healthFromClosed: HealthMeasurement? = null
-            activeCharging?.let { ongoing ->
-                val finished = ongoing.copy(
-                    endTimeMs = snapshot.timestampMs,
-                    isOngoing = false,
-                )
-                closedCharging = finished
-                if (!fullHealthRecordedForSession && finished.isValidForHealth) {
-                    healthFromClosed = buildHealthMeasurement(finished, snapshot, calibration)
-                }
-                activeCharging = null
-                chargingPowerSamples = 0
-                chargingPowerSumWatts = 0.0
-                fullHealthRecordedForSession = false
-            }
+            val (closedCharging, healthFromClosed) = closeActiveChargingIfPresent(
+                snapshot = snapshot,
+                calibration = calibration,
+            )
 
-            val currentDischarge = activeDischarge
-            val levelDrop = if (prev != null && prev.levelPercent > snapshot.levelPercent) {
+            // Only integrate drain when both endpoints are genuinely unplugged and discharging
+            // so charger current never leaks into the first tick after unplugging.
+            val effectiveDrainMah = when {
+                bridgedGapMah != null -> bridgedGapMah
+                isNormalStep && prevWasPureDischarge -> {
+                    val avgCurrentMa = ((abs(prev.normalizedCurrentUa) + abs(snapshot.normalizedCurrentUa)) / 2.0) / 1_000.0
+                    avgCurrentMa * dtHours
+                }
+                else -> 0.0
+            }
+            val effectiveDischargeDtMs = if (bridgedGapMah != null || (isNormalStep && prevWasPureDischarge)) dtMs else 0L
+
+            val levelDrop = if (prevWasPureDischarge && prev.levelPercent > snapshot.levelPercent) {
                 prev.levelPercent - snapshot.levelPercent
             } else {
                 0
             }
 
+            val curTempC = snapshot.temperatureCelsius.toDouble()
+            val currentDischarge = activeDischarge
             val updatedDischarge = if (currentDischarge == null) {
-                dischargeTempSamples = 1
-                dischargeTempSumC = snapshot.temperatureCelsius.toDouble()
                 DischargeSession(
                     startTimeMs = snapshot.timestampMs,
                     endTimeMs = snapshot.timestampMs,
                     startLevelPct = snapshot.levelPercent,
                     endLevelPct = snapshot.levelPercent,
                     usedMah = 0.0,
-                    avgTempC = snapshot.temperatureCelsius.toDouble(),
-                    maxTempC = snapshot.temperatureCelsius.toDouble(),
+                    avgTempC = curTempC,
+                    maxTempC = curTempC,
                     screenOnDurationMs = 0L,
                     screenOnUsedMah = 0.0,
                     screenOnDropPct = 0,
@@ -287,30 +294,43 @@ class SessionStateMachine(
                     screenOffUsedMah = 0.0,
                     screenOffDropPct = 0,
                     isOngoing = true,
+                    tempWeightedMs = 0L,
                 )
             } else {
-                dischargeTempSamples += 1
-                dischargeTempSumC += snapshot.temperatureCelsius.toDouble()
+                val prevWeightMs = if (currentDischarge.tempWeightedMs > 0L) {
+                    currentDischarge.tempWeightedMs
+                } else {
+                    currentDischarge.durationMs
+                }
+                val stepAvgTemp = if (prevWasPureDischarge && isNormalStep) {
+                    (prev.temperatureCelsius.toDouble() + curTempC) / 2.0
+                } else {
+                    curTempC
+                }
+                val newWeightMs = prevWeightMs + effectiveDischargeDtMs
+                val newAvgTemp = if (newWeightMs > 0L) {
+                    ((currentDischarge.avgTempC * prevWeightMs) + (stepAvgTemp * effectiveDischargeDtMs)) / newWeightMs
+                } else {
+                    curTempC
+                }
+
                 val screenOn = prev?.isScreenOn ?: snapshot.isScreenOn
-                val addOnMs = if (screenOn) dtMs else 0L
-                val addOffMs = if (!screenOn) dtMs else 0L
-                val addOnMah = if (screenOn) stepMah else 0.0
-                val addOffMah = if (!screenOn) stepMah else 0.0
-                val addOnDrop = if (screenOn) levelDrop else 0
-                val addOffDrop = if (!screenOn) levelDrop else 0
+                val addOnMs = if (screenOn) effectiveDischargeDtMs else 0L
+                val addOffMs = if (!screenOn) effectiveDischargeDtMs else 0L
 
                 currentDischarge.copy(
                     endTimeMs = snapshot.timestampMs,
                     endLevelPct = minOf(currentDischarge.endLevelPct, snapshot.levelPercent),
                     usedMah = currentDischarge.usedMah + effectiveDrainMah,
-                    avgTempC = dischargeTempSumC / dischargeTempSamples,
-                    maxTempC = maxOf(currentDischarge.maxTempC, snapshot.temperatureCelsius.toDouble()),
+                    avgTempC = newAvgTemp,
+                    maxTempC = maxOf(currentDischarge.maxTempC, curTempC),
                     screenOnDurationMs = currentDischarge.screenOnDurationMs + addOnMs,
                     screenOnUsedMah = currentDischarge.screenOnUsedMah + (if (screenOn) effectiveDrainMah else 0.0),
-                    screenOnDropPct = currentDischarge.screenOnDropPct + addOnDrop,
+                    screenOnDropPct = currentDischarge.screenOnDropPct + (if (screenOn) levelDrop else 0),
                     screenOffDurationMs = currentDischarge.screenOffDurationMs + addOffMs,
                     screenOffUsedMah = currentDischarge.screenOffUsedMah + (if (!screenOn) effectiveDrainMah else 0.0),
-                    screenOffDropPct = currentDischarge.screenOffDropPct + addOffDrop,
+                    screenOffDropPct = currentDischarge.screenOffDropPct + (if (!screenOn) levelDrop else 0),
+                    tempWeightedMs = newWeightMs,
                 )
             }
             activeDischarge = updatedDischarge
@@ -321,14 +341,64 @@ class SessionStateMachine(
                 closedDischargeSession = staleClosedDischarge,
                 healthMeasurement = healthFromClosed ?: staleHealthMeasurement,
                 intervalDrainMah = effectiveDrainMah,
-                intervalDeltaMs = dtMs,
+                intervalDeltaMs = effectiveDischargeDtMs,
                 intervalStartMs = intervalStartMs,
                 intervalEndMs = snapshot.timestampMs,
                 wasScreenOn = wasScreenOn,
-                isDrainMeasured = isPureBatteryDischarge,
-                monitoredDeltaMs = dtMs,
+                isDrainMeasured = effectiveDischargeDtMs > 0L,
+                monitoredDeltaMs = effectiveDischargeDtMs,
+            )
+        } else {
+            // Plugged-in idle (e.g. NOT_CHARGING at an 80% charge limit) or unknown status:
+            // never count wall-powered time as battery discharge.
+            if (snapshot.pluggedType == PluggedType.NONE) {
+                suppressChargingUntilDisconnect = false
+            }
+            val (closedCharging, healthFromClosed) = closeActiveChargingIfPresent(
+                snapshot = snapshot,
+                calibration = calibration,
+            )
+            return TransitionResult(
+                closedChargingSession = closedCharging ?: staleClosedCharging,
+                closedDischargeSession = staleClosedDischarge,
+                healthMeasurement = healthFromClosed ?: staleHealthMeasurement,
+                intervalDrainMah = 0.0,
+                intervalDeltaMs = 0L,
+                intervalStartMs = snapshot.timestampMs,
+                intervalEndMs = snapshot.timestampMs,
+                wasScreenOn = wasScreenOn,
+                isDrainMeasured = false,
+                monitoredDeltaMs = 0L,
             )
         }
+    }
+
+    private fun closeActiveChargingIfPresent(
+        snapshot: BatterySnapshot,
+        calibration: DeviceCalibration,
+    ): Pair<ChargingSession?, HealthMeasurement?> {
+        val ongoing = activeCharging ?: return null to null
+        val finished = ongoing.copy(
+            endTimeMs = snapshot.timestampMs,
+            isOngoing = false,
+        )
+        val health = if (!fullHealthRecordedForSession && finished.isValidForHealth) {
+            buildHealthMeasurement(finished, snapshot, calibration)
+        } else {
+            null
+        }
+        activeCharging = null
+        fullHealthRecordedForSession = false
+        return finished to health
+    }
+
+    private fun computeRawDtMs(
+        prev: BatterySnapshot,
+        current: BatterySnapshot,
+    ): Long = if (prev.elapsedRealtimeMs > 0L && current.elapsedRealtimeMs > 0L) {
+        current.elapsedRealtimeMs - prev.elapsedRealtimeMs
+    } else {
+        current.timestampMs - prev.timestampMs
     }
 
     /**
@@ -346,6 +416,7 @@ class SessionStateMachine(
             !current.isActivelyCharging &&
             prev.pluggedType == PluggedType.NONE &&
             current.pluggedType == PluggedType.NONE &&
+            prev.status == ChargeStatus.DISCHARGING &&
             current.status == ChargeStatus.DISCHARGING
         if (!bothOffCharger) return null
         if (current.levelPercent > prev.levelPercent) return null

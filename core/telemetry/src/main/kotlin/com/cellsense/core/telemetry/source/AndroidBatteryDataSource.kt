@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import com.cellsense.core.common.di.IoDispatcher
 import com.cellsense.core.common.math.OemCurrentNormalizer
 import com.cellsense.core.datastore.PreferencesDataSource
@@ -106,6 +107,7 @@ class AndroidBatteryDataSource @Inject constructor(
 
     private fun captureSnapshot(calibration: DeviceCalibration): BatterySnapshot {
         val now = System.currentTimeMillis()
+        val elapsedRealtimeMs = SystemClock.elapsedRealtime()
         val stickyIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
 
         val rawLevel = stickyIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -155,6 +157,7 @@ class AndroidBatteryDataSource @Inject constructor(
             chargeCounterUah = chargeCounterUah,
             nowMs = now,
             isActivelyCharging = isActivelyCharging,
+            monotonicMs = elapsedRealtimeMs,
         )
         val isScreenOn = powerManager?.isInteractive ?: true
 
@@ -196,6 +199,7 @@ class AndroidBatteryDataSource @Inject constructor(
             hardwareCycleCount = hardwareCycles,
             systemChargeTimeRemainingMs = systemChargeRemaining,
             isScreenOn = isScreenOn,
+            elapsedRealtimeMs = elapsedRealtimeMs,
         )
     }
 

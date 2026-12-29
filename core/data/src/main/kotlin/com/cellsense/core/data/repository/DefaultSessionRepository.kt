@@ -3,6 +3,7 @@ package com.cellsense.core.data.repository
 import com.cellsense.core.common.di.DefaultDispatcher
 import com.cellsense.core.common.di.IoDispatcher
 import com.cellsense.core.common.math.CoulombHealthCalculator
+import com.cellsense.core.common.math.SessionEnergyCalculator
 import com.cellsense.core.data.mapper.toDomain
 import com.cellsense.core.data.mapper.toEntity
 import com.cellsense.core.database.dao.SessionDao
@@ -216,9 +217,10 @@ class DefaultSessionRepository internal constructor(
         integratedMah: Double,
         startChargeCounterUah: Long,
         endChargeCounterUah: Long,
-    ): Double = maxOf(
-        integratedMah.coerceAtLeast(0.0),
-        (endChargeCounterUah - startChargeCounterUah).coerceAtLeast(0L) / 1_000.0,
+    ): Double = SessionEnergyCalculator.chargedMah(
+        startChargeCounterUah = startChargeCounterUah,
+        endChargeCounterUah = endChargeCounterUah,
+        integratedMahFallback = integratedMah,
     )
 
     override suspend fun clearChargeHistory() = withContext(ioDispatcher) {

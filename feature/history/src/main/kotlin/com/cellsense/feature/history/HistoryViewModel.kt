@@ -3,6 +3,7 @@ package com.cellsense.feature.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cellsense.core.common.di.DefaultDispatcher
+import com.cellsense.core.common.math.SessionEnergyCalculator
 import com.cellsense.core.designsystem.components.ChargingBand
 import com.cellsense.core.designsystem.components.ChartPoint
 import com.cellsense.core.domain.repository.SettingsRepository
@@ -204,7 +205,11 @@ class HistoryViewModel @Inject constructor(
                     avgPowerWatts = s.avgPowerWatts.toFloat(),
                     targetFraction = targetFrac,
                     timeWindowLabel = "$startClock → $endClock",
-                    chargedMah = kotlin.math.abs(s.integratedMah).toInt(),
+                    chargedMah = SessionEnergyCalculator.chargedMah(
+                        startChargeCounterUah = s.startChargeCounterUah,
+                        endChargeCounterUah = s.endChargeCounterUah,
+                        integratedMahFallback = s.integratedMah,
+                    ).toInt(),
                     peakPowerWatts = s.peakPowerWatts.toFloat(),
                     maxTempC = s.maxTempC.toFloat(),
                 )

@@ -23,7 +23,7 @@ import com.cellsense.core.database.entity.TelemetrySampleEntity
         DailyScreenUsageEntity::class,
         AppDrainDailyEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class CellSenseDatabase : RoomDatabase() {
@@ -40,6 +40,13 @@ abstract class CellSenseDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE app_drain_daily ADD COLUMN attributionVersion INTEGER NOT NULL DEFAULT 1")
                 db.execSQL("ALTER TABLE daily_screen_usage ADD COLUMN screenOnSource INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE daily_screen_usage ADD COLUMN monitoredMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE charging_sessions ADD COLUMN powerWeightedMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE discharge_sessions ADD COLUMN tempWeightedMs INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
