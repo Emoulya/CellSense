@@ -87,16 +87,17 @@ object OemCurrentNormalizer {
         levelPercent: Int,
         rememberedMilliampsQuirk: Boolean,
     ): Pair<Boolean, Boolean> {
-        if (coulombDeltaReferenceUa != null && abs(coulombDeltaReferenceUa) > 80_000L && absRaw in 1L..10_000L) {
+        // Check FULL / high-SoC trickle guard FIRST so a legitimate low trickle reading
+        // near 100% can never falsely trigger or inherit the 1000x mA-as-uA multiplier.
+        if (status == ChargeStatus.FULL || (status == ChargeStatus.CHARGING && levelPercent >= 97)) {
+            return false to false
+        }
+        if (coulombDeltaReferenceUa != null && abs(coulombDeltaReferenceUa) > 80_000L && absRaw in 5L..10_000L) {
             val ratio = abs(coulombDeltaReferenceUa).toDouble() / absRaw.toDouble()
             if (ratio > 200.0) return true to true
         }
-        if (rememberedMilliampsQuirk && absRaw in 1L..25_000L) {
+        if (rememberedMilliampsQuirk && absRaw in 5L..25_000L) {
             return true to false
-        }
-        // Avoid scaling down genuine low trickle current near 100% (e.g. 10 mA = 10,000 uA)
-        if (status == ChargeStatus.FULL || (status == ChargeStatus.CHARGING && levelPercent >= 97)) {
-            return false to false
         }
         val isSamsung = manufacturer.equals("samsung", ignoreCase = true)
         val isActiveLoad = isScreenOn || status == ChargeStatus.CHARGING

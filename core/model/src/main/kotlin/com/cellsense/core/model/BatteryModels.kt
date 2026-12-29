@@ -324,6 +324,10 @@ enum class SpeedTier {
     SLOW,
 }
 
+object UsageAttributionLimits {
+    const val OUTLIER_MAX_SCREEN_ON_MA = 4_000.0
+}
+
 enum class DrainTier {
     STEADY,
     MODERATE,

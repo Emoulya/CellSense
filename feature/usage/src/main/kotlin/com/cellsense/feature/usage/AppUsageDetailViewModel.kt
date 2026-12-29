@@ -234,7 +234,7 @@ class AppUsageDetailViewModel @AssistedInject constructor(
         val isOutlier = activeUsage?.isOutlier == true
         val measuredMah = (activeUsage?.measuredMah ?: 0.0).roundToInt()
         val displayMahDouble = if (isOutlier) {
-            0.0
+            activeUsage?.measuredMah ?: 0.0
         } else {
             maxOf(activeUsage?.estimatedMah ?: 0.0, activeUsage?.measuredMah ?: 0.0)
         }
@@ -594,10 +594,10 @@ class AppUsageDetailViewModel @AssistedInject constructor(
             AppDetailChartMetric.BATTERY_DRAIN -> {
                 val mahValues = days.map { detail ->
                     val app = detail.appUsage
-                    if (app == null || app.isOutlier) {
-                        0.0
-                    } else {
-                        maxOf(app.estimatedMah, app.measuredMah)
+                    when {
+                        app == null -> 0.0
+                        app.isOutlier -> app.measuredMah
+                        else -> maxOf(app.estimatedMah, app.measuredMah)
                     }
                 }
                 val maxMah = mahValues.maxOrNull()?.takeIf { it > 0.0 } ?: 0.0
@@ -652,6 +652,6 @@ class AppUsageDetailViewModel @AssistedInject constructor(
 
     companion object {
         const val MIN_RATE_WINDOW_MS = 5 * 60_000L
-        private const val MAX_VALID_RATE_MA = 1_500.0
+        private const val MAX_VALID_RATE_MA = com.cellsense.core.model.UsageAttributionLimits.OUTLIER_MAX_SCREEN_ON_MA
     }
 }

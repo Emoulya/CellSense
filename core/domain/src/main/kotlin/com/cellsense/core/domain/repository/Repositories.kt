@@ -73,6 +73,7 @@ interface SessionRepository {
     suspend fun getOngoingDischargeSession(): DischargeSession?
     suspend fun saveDischargeSession(session: DischargeSession): Long
     suspend fun saveHealthMeasurement(measurement: HealthMeasurement): Long
+    suspend fun closeOngoingSessions(endTimeMs: Long = System.currentTimeMillis()) = Unit
 }
 
 interface UsageRepository {

@@ -288,7 +288,7 @@ class AppUsageDetailViewModelTest {
             assertTrue(out.isOutlier)
             assertEquals(AppDrainRateStatus.OUTLIER, out.drainRateStatus)
             assertNull(out.drainInUseMa)
-            assertEquals(0, out.estimatedMah)
+            assertEquals(41, out.estimatedMah)
             job2.cancel()
 
             testScheduler.advanceTimeBy(5_001L)

@@ -66,7 +66,8 @@ object CoulombHealthCalculator {
                 weightedSum += m.measuredCapMah * weight
                 totalWeight += weight
             }
-            val estCap = (weightedSum / totalWeight).roundToInt().coerceIn(500, 20_000)
+            val estCap = (weightedSum / totalWeight).roundToInt().takeIf { it in 500..20_000 }
+                ?: return HealthAggregationResult(estimatedCapacityMah = null, healthPercent = null)
             val pct = resolvedDesign?.let { design ->
                 ((estCap.toDouble() / design) * 100.0).roundToInt().coerceIn(1, 110)
             }
@@ -77,10 +78,12 @@ object CoulombHealthCalculator {
         }
 
         // Baseline single-point estimate only from >= 30% SoC to limit integer rounding error.
+        // Reject out-of-range values instead of clamping them into a misleading Poor health score.
         if (instantChargeCounterUah > 0L && currentLevelPct in MIN_BASELINE_SOC..100) {
             val baselineEst = ((instantChargeCounterUah / 1_000.0) / (currentLevelPct / 100.0))
                 .roundToInt()
-                .coerceIn(500, 20_000)
+                .takeIf { it in 500..20_000 }
+                ?: return HealthAggregationResult(estimatedCapacityMah = null, healthPercent = null)
             val pct = resolvedDesign?.let { design ->
                 ((baselineEst.toDouble() / design) * 100.0).roundToInt().coerceIn(1, 110)
             }

@@ -2,6 +2,7 @@ package com.cellsense.core.data.repository
 
 import com.cellsense.core.common.di.IoDispatcher
 import com.cellsense.core.datastore.PreferencesDataSource
+import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.SettingsRepository
 import com.cellsense.core.domain.repository.TelemetryMonitorController
 import com.cellsense.core.domain.repository.WidgetRefreshReason
@@ -24,6 +25,7 @@ class DefaultSettingsRepository internal constructor(
     private val monitorController: TelemetryMonitorController,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val widgetRefresher: WidgetRefresher = WidgetRefresher.NoOp,
+    private val sessionRepository: SessionRepository? = null,
 ) : SettingsRepository {
 
     @Inject
@@ -31,12 +33,14 @@ class DefaultSettingsRepository internal constructor(
         preferencesDataSource: PreferencesDataSource,
         monitorController: TelemetryMonitorController,
         widgetRefresher: WidgetRefresher,
+        sessionRepository: SessionRepository,
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
     ) : this(
         preferencesDataSource,
         monitorController,
         ioDispatcher,
         widgetRefresher,
+        sessionRepository,
     )
 
     override val userPreferences: Flow<UserPreferences> = preferencesDataSource.userPreferences
@@ -72,6 +76,8 @@ class DefaultSettingsRepository internal constructor(
         preferencesDataSource.setBackgroundMonitorEnabled(enabled)
         if (enabled) {
             preferencesDataSource.setBatteryOptimizationAlertDismissed(false)
+        } else {
+            sessionRepository?.closeOngoingSessions()
         }
         monitorController.syncMonitoringPreference(enabled)
         widgetRefresher.refreshAll(WidgetRefreshReason.PREFERENCES_CHANGED)

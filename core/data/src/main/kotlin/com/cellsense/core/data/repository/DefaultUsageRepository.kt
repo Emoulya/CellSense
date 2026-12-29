@@ -685,7 +685,7 @@ class DefaultUsageRepository internal constructor(
         val outlierDetected = isOutlierDrain(row)
         if (outlierDetected) {
             return row.copy(
-                estimatedMah = 0.0,
+                estimatedMah = row.measuredMah,
                 isEstimated = false,
                 isOutlier = true,
             )
@@ -771,7 +771,7 @@ class DefaultUsageRepository internal constructor(
         private const val FLUSH_INTERVAL_MS = 10_000L
         private const val MIN_MEASURED_FOR_RATE_MS = 5 * 60_000L
         private const val OUTLIER_MIN_WINDOW_MS = 30_000L
-        private const val OUTLIER_MAX_SCREEN_ON_MA = 1_500.0
+        private const val OUTLIER_MAX_SCREEN_ON_MA = com.cellsense.core.model.UsageAttributionLimits.OUTLIER_MAX_SCREEN_ON_MA
         private const val OUTLIER_UNMEASURED_MAX_MAH = 25.0
         private const val DAY_LOOKBACK_FOR_RATE_MS = 86_400_000L
         private const val MAX_RETRY_USAGE_KEYS = 2_000

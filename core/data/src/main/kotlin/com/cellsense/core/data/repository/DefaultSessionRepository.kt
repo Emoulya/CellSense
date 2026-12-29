@@ -250,4 +250,23 @@ class DefaultSessionRepository internal constructor(
         }
         sessionDao.insertHealthMeasurement(measurement.toEntity())
     }
+
+    override suspend fun closeOngoingSessions(endTimeMs: Long): Unit = withContext(ioDispatcher) {
+        sessionDao.getOngoingChargingSession()?.let { ongoing ->
+            sessionDao.updateChargingSession(
+                ongoing.copy(
+                    isOngoing = false,
+                    endTimeMs = maxOf(ongoing.endTimeMs, endTimeMs),
+                ),
+            )
+        }
+        sessionDao.getOngoingDischargeSession()?.let { ongoing ->
+            sessionDao.updateDischargeSession(
+                ongoing.copy(
+                    isOngoing = false,
+                    endTimeMs = maxOf(ongoing.endTimeMs, endTimeMs),
+                ),
+            )
+        }
+    }
 }
