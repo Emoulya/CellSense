@@ -1,9 +1,9 @@
 # Architecture Decision Record (ADR) — CellSense
 
 - **Proyek:** `CellSense` (`com.cellsense.app`)
-- **Versi Aplikasi:** `1.1.0` (`versionCode = 3`)
+- **Versi Aplikasi:** `1.1.1` (`versionCode = 4`)
 - **Status:** Accepted
-- **Terakhir Diperbarui:** `2026-12-28` (`main` @ `94188a1`)
+- **Terakhir Diperbarui:** `2026-12-29` (`release/v1.1.1`)
 
 > Dokumen ini merangkum keputusan arsitektur, teknologi, pola desain, tradeoff, dan filosofi teknis repositori `CellSense`, dan dijaga sinkron dengan ADR lintas sesi di `codebase-memory-mcp`.
 
@@ -11,7 +11,7 @@
 
 ## PURPOSE
 
-`CellSense` (`com.cellsense.app`, `versionName = "1.1.0"`, `versionCode = 3`) adalah aplikasi Android pemantau baterai, telemetri daya, dan analitik kesehatan baterai yang sepenuhnya **offline-first** (`android:allowBackup="false"`). Seluruh pembacaan listrik dan termal (`BatteryManager`, broadcast `ACTION_BATTERY_CHANGED`), estimasi kapasitas berbasis Coulomb, riwayat sesi pengisian/pengosongan, serta atribusi pemakaian daya per aplikasi (`UsageStatsManager`) diproses dan disimpan 100% lokal di perangkat tanpa server backend, iklan, maupun pelacak pihak ketiga. Aplikasi juga menyediakan dukungan dwibahasa (`English` / `Bahasa Indonesia`), tema (`System` / `Light` / `Dark`), satuan suhu (`°C` / `°F`), kalibrasi perangkat (`currentScaleMode`, `currentPolarityMode`, `dualCellMultiplier`, override kapasitas desain), serta **home screen widget** pemantauan baterai.
+`CellSense` (`com.cellsense.app`, `versionName = "1.1.1"`, `versionCode = 4`) adalah aplikasi Android pemantau baterai, telemetri daya, dan analitik kesehatan baterai yang sepenuhnya **offline-first** (`android:allowBackup="false"`). Seluruh pembacaan listrik dan termal (`BatteryManager`, broadcast `ACTION_BATTERY_CHANGED`), estimasi kapasitas berbasis Coulomb, riwayat sesi pengisian/pengosongan, serta atribusi pemakaian daya per aplikasi (`UsageStatsManager`) diproses dan disimpan 100% lokal di perangkat tanpa server backend, iklan, maupun pelacak pihak ketiga. Aplikasi juga menyediakan dukungan dwibahasa (`English` / `Bahasa Indonesia`), tema (`System` / `Light` / `Dark`), satuan suhu (`°C` / `°F`), kalibrasi perangkat (`currentScaleMode`, `currentPolarityMode`, `dualCellMultiplier`, override kapasitas desain), serta **home screen widget** pemantauan baterai.
 
 ## STACK
 
