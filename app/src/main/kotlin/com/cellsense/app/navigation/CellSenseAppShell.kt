@@ -174,6 +174,12 @@ fun CellSenseAppShell(
                             pagerState.settledPage == TopLevelTab.HOME.ordinal
                     }
                 }
+                val isHistoryVisible by remember {
+                    derivedStateOf {
+                        backStack.lastOrNull() == HomeRoute &&
+                            pagerState.settledPage == TopLevelTab.HISTORY.ordinal
+                    }
+                }
                 val isUsageVisible by remember {
                     derivedStateOf {
                         backStack.lastOrNull() == HomeRoute &&
@@ -219,7 +225,7 @@ fun CellSenseAppShell(
                                     isVisible = isHomeVisible,
                                 )
                             },
-                            historyContent = { FeatureHistoryRoute() },
+                            historyContent = { FeatureHistoryRoute(isVisible = isHistoryVisible) },
                             usageContent = {
                                 FeatureUsageRoute(
                                     isVisible = isUsageVisible,

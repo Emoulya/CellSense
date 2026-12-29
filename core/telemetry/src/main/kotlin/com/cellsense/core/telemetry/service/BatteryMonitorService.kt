@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -20,6 +21,7 @@ import com.cellsense.core.domain.repository.ForegroundAppSource
 import com.cellsense.core.domain.repository.SessionRepository
 import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.domain.repository.WidgetRefresher
+import com.cellsense.core.model.AppLanguage
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.TemperatureUnit
 import com.cellsense.core.model.UserPreferences
@@ -63,7 +65,7 @@ class BatteryMonitorService : LifecycleService() {
         super.onCreate()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureNotificationChannel()
-        startAsForeground(buildNotification(null, TemperatureUnit.CELSIUS))
+        startAsForeground(buildNotification(null, TemperatureUnit.CELSIUS, AppLanguage.fromSystemDefault()))
         startTelemetryCollection()
     }
 
@@ -212,7 +214,7 @@ class BatteryMonitorService : LifecycleService() {
                         lastNotificationUpdateMs = clockMs
                         notificationManager.notify(
                             NOTIFICATION_ID,
-                            buildNotification(snapshot, currentPrefs.temperatureUnit),
+                            buildNotification(snapshot, currentPrefs.temperatureUnit, currentPrefs.language),
                         )
                     }
 
@@ -247,10 +249,10 @@ class BatteryMonitorService : LifecycleService() {
     private fun ensureNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "CellSense Battery Telemetry",
+            getString(R.string.telemetry_notif_channel_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Live battery electrical and thermal readout"
+            description = getString(R.string.telemetry_notif_channel_desc)
             setShowBadge(false)
             enableVibration(false)
             setSound(null, null)
@@ -258,10 +260,19 @@ class BatteryMonitorService : LifecycleService() {
         notificationManager.createNotificationChannel(channel)
     }
 
+    private fun localizedNotificationContext(language: AppLanguage): Context {
+        val tag = if (language == AppLanguage.INDONESIAN) "in" else "en"
+        val config = Configuration(resources.configuration)
+        config.setLocale(Locale.forLanguageTag(tag))
+        return createConfigurationContext(config)
+    }
+
     private fun buildNotification(
         snapshot: BatterySnapshot?,
         tempUnit: TemperatureUnit,
+        language: AppLanguage,
     ): Notification {
+        val lCtx = localizedNotificationContext(language)
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -275,7 +286,7 @@ class BatteryMonitorService : LifecycleService() {
         }
 
         val summaryText = if (snapshot == null) {
-            "Initializing battery telemetry..."
+            lCtx.getString(R.string.telemetry_notif_initializing)
         } else {
             val ma = snapshot.currentMa
             val maStr = when {

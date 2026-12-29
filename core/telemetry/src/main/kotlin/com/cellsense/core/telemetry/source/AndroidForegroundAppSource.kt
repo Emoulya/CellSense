@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import com.cellsense.core.common.di.IoDispatcher
 import com.cellsense.core.domain.repository.ForegroundAppSource
 import com.cellsense.core.model.ForegroundUsageSlice
@@ -35,12 +36,15 @@ class AndroidForegroundAppSource @Inject constructor(
     private val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val packageManager = context.packageManager
-    private val labelCache = ConcurrentHashMap<String, String>()
+    private data class CachedLabel(val label: String, val cachedAtMs: Long)
+    private data class CachedLaunchers(val packages: Set<String>, val cachedAtMs: Long)
+
+    private val labelCache = ConcurrentHashMap<String, CachedLabel>()
     private val cursorMutex = Mutex()
     private val liveCursor = UsageEventsReplayEngine.LiveCursor()
 
     @Volatile
-    private var cachedLaunchers: Set<String>? = null
+    private var cachedLaunchers: CachedLaunchers? = null
 
     override fun hasUsageAccess(): Boolean {
         val manager = appOpsManager ?: return false
@@ -180,15 +184,24 @@ class AndroidForegroundAppSource @Inject constructor(
         else -> null
     }
 
-    private fun resolveAppLabel(pkg: String): String = labelCache.getOrPut(pkg) {
-        runCatching {
+    private fun resolveAppLabel(pkg: String): String {
+        val now = SystemClock.elapsedRealtime()
+        labelCache[pkg]?.takeIf { (now - it.cachedAtMs) in 0L..LABEL_CACHE_TTL_MS }?.let {
+            return it.label
+        }
+        val resolved = runCatching {
             val appInfo = packageManager.getApplicationInfo(pkg, 0)
             packageManager.getApplicationLabel(appInfo).toString()
         }.getOrElse { pkg }
+        labelCache[pkg] = CachedLabel(resolved, now)
+        return resolved
     }
 
     private fun resolveLauncherPackages(): Set<String> {
-        cachedLaunchers?.let { return it }
+        val now = SystemClock.elapsedRealtime()
+        cachedLaunchers?.takeIf { (now - it.cachedAtMs) in 0L..LAUNCHER_CACHE_TTL_MS }?.let {
+            return it.packages
+        }
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val resolved = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -203,12 +216,14 @@ class AndroidForegroundAppSource @Inject constructor(
         }.getOrDefault(emptyList())
             .mapNotNull { it.activityInfo?.packageName }
             .toSet()
-        cachedLaunchers = resolved
+        cachedLaunchers = CachedLaunchers(resolved, now)
         return resolved
     }
 
     companion object {
         private const val INITIAL_SEED_LOOKBACK_MS = 12 * 3_600_000L
         private const val EVENT_OVERLAP_MARGIN_MS = 1_000L
+        private const val LABEL_CACHE_TTL_MS = 6 * 3_600_000L
+        private const val LAUNCHER_CACHE_TTL_MS = 15 * 60_000L
     }
 }

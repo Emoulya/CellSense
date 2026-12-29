@@ -27,6 +27,7 @@ import com.cellsense.core.designsystem.icons.CellSenseIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,8 +67,12 @@ import com.cellsense.core.ui.R as UiR
 @Composable
 fun HistoryRoute(
     modifier: Modifier = Modifier,
+    isVisible: Boolean = true,
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
+    LaunchedEffect(isVisible) {
+        viewModel.setVisible(isVisible)
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     HistoryScreen(
         state = state,

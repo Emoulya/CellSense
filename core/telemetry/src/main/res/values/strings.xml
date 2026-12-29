@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="telemetry_notif_channel_name">CellSense Battery Telemetry</string>
+    <string name="telemetry_notif_channel_desc">Live battery electrical and thermal readout</string>
+    <string name="telemetry_notif_initializing">Initializing battery telemetry…</string>
+</resources>

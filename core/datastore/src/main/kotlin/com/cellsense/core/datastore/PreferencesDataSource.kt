@@ -55,7 +55,7 @@ class PreferencesDataSource @Inject constructor(
     val userPreferences: Flow<UserPreferences> = safePreferencesFlow.map { prefs ->
         val language = prefs[Keys.LANGUAGE]?.let { name ->
             AppLanguage.entries.firstOrNull { it.name == name }
-        } ?: AppLanguage.ENGLISH
+        } ?: AppLanguage.fromSystemDefault()
 
         val tempUnit = prefs[Keys.TEMP_UNIT]?.let { name ->
             TemperatureUnit.entries.firstOrNull { it.name == name }
