@@ -14,8 +14,11 @@ import com.cellsense.feature.widget.model.WidgetInstanceConfig
 import com.cellsense.feature.widget.model.WidgetThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,7 +36,9 @@ class WidgetPreferencesStore @Inject constructor(
     private fun footerKey(id: Int) = stringPreferencesKey("widget_${id}_footer")
     private val lastPreviewPublishKey = longPreferencesKey("last_preview_publish_ms")
 
-    private suspend fun readSafe(): Preferences = context.widgetConfigDataStore.data
+    private suspend fun readSafe(): Preferences = safeDataFlow().first()
+
+    private fun safeDataFlow(): Flow<Preferences> = context.widgetConfigDataStore.data
         .catch { exception ->
             if (exception is IOException) {
                 emit(emptyPreferences())
@@ -41,10 +46,16 @@ class WidgetPreferencesStore @Inject constructor(
                 throw exception
             }
         }
-        .first()
 
-    suspend fun getConfig(appWidgetId: Int): WidgetInstanceConfig {
-        val prefs = readSafe()
+    fun observeConfig(appWidgetId: Int): Flow<WidgetInstanceConfig> =
+        safeDataFlow()
+            .map { prefs -> parseConfig(prefs, appWidgetId) }
+            .distinctUntilChanged()
+
+    suspend fun getConfig(appWidgetId: Int): WidgetInstanceConfig =
+        parseConfig(readSafe(), appWidgetId)
+
+    private fun parseConfig(prefs: Preferences, appWidgetId: Int): WidgetInstanceConfig {
         val theme = prefs[themeKey(appWidgetId)]?.let { raw ->
             WidgetThemeMode.entries.firstOrNull { it.name == raw }
         } ?: WidgetThemeMode.FOLLOW_APP

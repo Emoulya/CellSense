@@ -2,6 +2,9 @@ package com.cellsense.feature.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
@@ -13,7 +16,6 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.provideContent
-import com.cellsense.core.domain.repository.WidgetRefreshReason
 import com.cellsense.core.model.AppLanguage
 import com.cellsense.feature.widget.data.CellSenseWidgetEntryPoint
 import com.cellsense.feature.widget.data.WidgetStateBuilder
@@ -46,25 +48,34 @@ abstract class BaseCellSenseTelemetryWidget(
             GlanceAppWidgetManager(appContext).getAppWidgetId(id)
         }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
 
-        val state = withContext(entryPoint.ioDispatcher()) {
-            val config = entryPoint.widgetPreferencesStore().getConfig(appWidgetId)
-            WidgetStateBuilder.loadState(
-                telemetryRepository = entryPoint.telemetryRepository(),
-                hardwareSource = entryPoint.hardwareSource(),
-                sessionRepository = entryPoint.sessionRepository(),
-                usageRepository = entryPoint.usageRepository(),
-                settingsRepository = entryPoint.settingsRepository(),
-                config = config,
-                defaultFooterMode = variant.defaultFooterMode,
-                isSystemDark = WidgetThemeResolver.isDarkSystem(appContext),
-            )
+        val coordinator = entryPoint.widgetUpdateCoordinator()
+        val preferencesStore = entryPoint.widgetPreferencesStore()
+
+        val (initialConfig, initialShared) = withContext(entryPoint.ioDispatcher()) {
+            val cfg = preferencesStore.getConfig(appWidgetId)
+            val shared = coordinator.getOrLoadSharedTelemetry(forceReload = false)
+            cfg to shared
         }
-        val palette = WidgetThemeResolver.palette(
-            isDark = state.isDarkTheme,
-            backgroundStyle = state.backgroundStyle,
-        )
 
         provideContent {
+            // Observing the coordinator signal and per-widget config inside provideContent ensures
+            // active Glance sessions recompose immediately on update() instead of keeping stale data.
+            val signal by coordinator.refreshSignal.collectAsState()
+            val config by preferencesStore.observeConfig(appWidgetId).collectAsState(initial = initialConfig)
+            val activeShared = signal.shared ?: initialShared
+            val isSystemDark = WidgetThemeResolver.isDarkSystem(appContext)
+            val state = remember(activeShared, config, isSystemDark) {
+                WidgetStateBuilder.buildFromShared(
+                    shared = activeShared,
+                    config = config,
+                    defaultFooterMode = variant.defaultFooterMode,
+                    isSystemDark = isSystemDark,
+                )
+            }
+            val palette = WidgetThemeResolver.palette(
+                isDark = state.isDarkTheme,
+                backgroundStyle = state.backgroundStyle,
+            )
             val size = LocalSize.current
             when {
                 size.height < 110.dp && size.width >= 230.dp ->
@@ -144,8 +155,8 @@ class RefreshWidgetAction : ActionCallback {
             CellSenseWidgetEntryPoint::class.java,
         )
         withContext(entryPoint.ioDispatcher()) {
-            runCatching { entryPoint.hardwareSource().readCurrentSnapshot() }
-            entryPoint.widgetUpdateCoordinator().refreshAll(WidgetRefreshReason.MANUAL_ACTION)
+            val freshSnapshot = runCatching { entryPoint.hardwareSource().readCurrentSnapshot() }.getOrNull()
+            entryPoint.widgetUpdateCoordinator().refreshWithSnapshot(freshSnapshot)
         }
     }
 }

@@ -5,11 +5,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.updateAll
 import com.cellsense.core.common.di.ApplicationScope
 import com.cellsense.core.common.di.IoDispatcher
+import com.cellsense.core.domain.repository.BatteryHardwareSource
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.domain.repository.SessionRepository
+import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.domain.repository.WidgetRefreshReason
 import com.cellsense.core.domain.repository.WidgetRefresher
 import com.cellsense.core.model.BatterySnapshot
@@ -26,10 +32,16 @@ import com.cellsense.feature.widget.CellSenseWidget4x4Health
 import com.cellsense.feature.widget.CellSenseWidget4x4HealthReceiver
 import com.cellsense.feature.widget.CellSenseWidget4x4Usage
 import com.cellsense.feature.widget.CellSenseWidget4x4UsageReceiver
+import com.cellsense.feature.widget.data.SharedWidgetTelemetry
 import com.cellsense.feature.widget.data.WidgetPreferencesStore
+import com.cellsense.feature.widget.data.WidgetStateBuilder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,15 +49,29 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class WidgetRefreshSignal(
+    val nonce: Long = 0L,
+    val shared: SharedWidgetTelemetry? = null,
+)
+
 @Singleton
 class WidgetUpdateCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesStore: WidgetPreferencesStore,
+    private val telemetryRepository: BatteryTelemetryRepository,
+    private val hardwareSource: BatteryHardwareSource,
+    private val sessionRepository: SessionRepository,
+    private val usageRepository: UsageRepository,
+    private val settingsRepository: SettingsRepository,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @ApplicationScope private val applicationScope: CoroutineScope,
 ) : WidgetRefresher {
 
     private val updateMutex = Mutex()
+    private val cacheMutex = Mutex()
+
+    private val _refreshSignal = MutableStateFlow(WidgetRefreshSignal())
+    val refreshSignal: StateFlow<WidgetRefreshSignal> = _refreshSignal.asStateFlow()
 
     @Volatile
     private var lastPushMs: Long = 0L
@@ -59,12 +85,62 @@ class WidgetUpdateCoordinator @Inject constructor(
     @Volatile
     private var lastScreenOn: Boolean? = null
 
+    suspend fun getOrLoadSharedTelemetry(
+        forceReload: Boolean = false,
+        prefetchedSnapshot: BatterySnapshot? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): SharedWidgetTelemetry = withContext(ioDispatcher) {
+        val cached = _refreshSignal.value.shared
+        if (!forceReload && prefetchedSnapshot == null && cached != null &&
+            (nowMs - cached.loadedAtMs) in 0L..SHARED_CACHE_TTL_MS
+        ) {
+            return@withContext cached
+        }
+        cacheMutex.withLock {
+            val recheck = _refreshSignal.value.shared
+            if (!forceReload && prefetchedSnapshot == null && recheck != null &&
+                (nowMs - recheck.loadedAtMs) in 0L..SHARED_CACHE_TTL_MS
+            ) {
+                return@withLock recheck
+            }
+            val loaded = WidgetStateBuilder.loadSharedTelemetry(
+                telemetryRepository = telemetryRepository,
+                hardwareSource = hardwareSource,
+                sessionRepository = sessionRepository,
+                usageRepository = usageRepository,
+                settingsRepository = settingsRepository,
+                prefetchedSnapshot = prefetchedSnapshot,
+                nowMs = nowMs,
+            )
+            _refreshSignal.update { it.copy(shared = loaded) }
+            loaded
+        }
+    }
+
     override suspend fun refreshAll(reason: WidgetRefreshReason) {
+        refreshAllInternal(prefetchedSnapshot = null)
+    }
+
+    suspend fun refreshWithSnapshot(snapshot: BatterySnapshot?) {
+        refreshAllInternal(prefetchedSnapshot = snapshot)
+    }
+
+    private suspend fun refreshAllInternal(prefetchedSnapshot: BatterySnapshot?) {
         withContext(ioDispatcher) {
             if (!hasAnyActiveWidget()) return@withContext
             updateMutex.withLock {
+                val now = System.currentTimeMillis()
+                val loaded = getOrLoadSharedTelemetry(
+                    forceReload = true,
+                    prefetchedSnapshot = prefetchedSnapshot,
+                    nowMs = now,
+                )
+                // Bump nonce BEFORE updateAll so active Glance sessions recompose with fresh data.
+                _refreshSignal.update { current ->
+                    WidgetRefreshSignal(nonce = current.nonce + 1L, shared = loaded)
+                }
                 updateAllVariants()
-                lastPushMs = System.currentTimeMillis()
+                lastPushMs = now
             }
         }
     }
@@ -89,6 +165,14 @@ class WidgetUpdateCoordinator @Inject constructor(
             if (!decision) return@withContext
 
             updateMutex.withLock {
+                val loaded = getOrLoadSharedTelemetry(
+                    forceReload = true,
+                    prefetchedSnapshot = snapshot,
+                    nowMs = snapshot.timestampMs,
+                )
+                _refreshSignal.update { current ->
+                    WidgetRefreshSignal(nonce = current.nonce + 1L, shared = loaded)
+                }
                 updateAllVariants()
                 lastPushMs = snapshot.timestampMs
             }
@@ -98,6 +182,10 @@ class WidgetUpdateCoordinator @Inject constructor(
     suspend fun refreshSingleWidget(appWidgetId: Int) {
         withContext(ioDispatcher) {
             runCatching {
+                val loaded = getOrLoadSharedTelemetry(forceReload = true)
+                _refreshSignal.update { current ->
+                    WidgetRefreshSignal(nonce = current.nonce + 1L, shared = loaded)
+                }
                 val manager = GlanceAppWidgetManager(context)
                 val glanceId = manager.getGlanceIdBy(appWidgetId)
                 val info = AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId)
@@ -171,12 +259,13 @@ class WidgetUpdateCoordinator @Inject constructor(
 
     private data class WidgetRegistryEntry(
         val receiverClass: Class<out GlanceAppWidgetReceiver>,
-        val widgetFactory: () -> androidx.glance.appwidget.GlanceAppWidget,
+        val widgetFactory: () -> GlanceAppWidget,
     )
 
     companion object {
         private const val TAG = "WidgetUpdateCoordinator"
         const val NORMAL_TICK_THROTTLE_MS = 45_000L
+        const val SHARED_CACHE_TTL_MS = 2_500L
         const val PREVIEW_PUBLISH_INTERVAL_MS = 24 * 3_600_000L
 
         private val WIDGET_ENTRIES = listOf(

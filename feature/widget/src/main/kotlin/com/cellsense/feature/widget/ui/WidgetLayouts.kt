@@ -50,6 +50,7 @@ import com.cellsense.feature.widget.theme.WidgetPalette
 import com.cellsense.feature.widget.theme.WidgetThemeResolver
 import com.cellsense.feature.widget.theme.WidgetTypography
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // Keep every Glance Row/Column safely below RemoteViews' hard 10-child template limit
 // by using padding on child wrappers instead of Spacer nodes.
@@ -900,7 +901,7 @@ private fun TopDrainRow(
         heightPx = 10,
     )
     val drainText = if (item.drainMah >= 1.0) {
-        "${item.drainMah.toInt()} mAh"
+        TelemetryFormatters.formatCapacityMah(item.drainMah.roundToInt())
     } else {
         TelemetryFormatters.formatUsageDurationMillis(item.foregroundMs)
     }

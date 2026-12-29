@@ -1,5 +1,10 @@
 package com.cellsense.feature.widget.data
 
+import com.cellsense.core.domain.repository.BatteryHardwareSource
+import com.cellsense.core.domain.repository.BatteryTelemetryRepository
+import com.cellsense.core.domain.repository.SessionRepository
+import com.cellsense.core.domain.repository.SettingsRepository
+import com.cellsense.core.domain.repository.UsageRepository
 import com.cellsense.core.model.AppUsageDrain
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.ChargeStatus
@@ -13,6 +18,12 @@ import com.cellsense.feature.widget.model.WidgetDashboardFooterMode
 import com.cellsense.feature.widget.model.WidgetInstanceConfig
 import com.cellsense.feature.widget.model.WidgetThemeMode
 import com.cellsense.feature.widget.theme.WidgetThemeResolver
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -152,6 +163,46 @@ class WidgetStateBuilderTest {
         assertEquals(listOf("App A", "App B", "App C"), top.map { it.appLabel })
         assertEquals(1.0f, top[0].shareFraction, 0.001f)
         assertEquals(0.5f, top[1].shareFraction, 0.001f)
+    }
+
+    @Test
+    fun `loadSharedTelemetry always reads fresh hardware snapshot over cached repository snapshot`() = runTest {
+        val staleSnap = sampleSnapshot(timestampMs = 10_000L).copy(levelPercent = 80)
+        val freshSnap = sampleSnapshot(timestampMs = 200_000L).copy(levelPercent = 70)
+
+        val telemetryRepo = mockk<BatteryTelemetryRepository> {
+            every { currentSnapshot } returns staleSnap
+            every { observeSamples(any()) } returns flowOf(emptyList())
+            every { getRecentRingSamples(any()) } returns emptyList()
+        }
+        val hardwareSource = mockk<BatteryHardwareSource> {
+            coEvery { readCurrentSnapshot() } returns freshSnap
+        }
+        val sessionRepo = mockk<SessionRepository> {
+            every { observeHealthSummary() } returns flowOf(mockk(relaxed = true))
+            every { observeLatestChargingSession() } returns flowOf(null)
+            every { observeLatestDischargeSession() } returns flowOf(null)
+            every { observeRecentCompletedDischarges() } returns flowOf(emptyList())
+        }
+        val usageRepo = mockk<UsageRepository> {
+            every { hasUsageAccessPermission() } returns false
+        }
+        val settingsRepo = mockk<SettingsRepository> {
+            every { userPreferences } returns flowOf(UserPreferences())
+        }
+
+        val shared = WidgetStateBuilder.loadSharedTelemetry(
+            telemetryRepository = telemetryRepo,
+            hardwareSource = hardwareSource,
+            sessionRepository = sessionRepo,
+            usageRepository = usageRepo,
+            settingsRepository = settingsRepo,
+            nowMs = 200_000L,
+        )
+
+        coVerify(exactly = 1) { hardwareSource.readCurrentSnapshot() }
+        assertEquals(70, shared.snapshot?.levelPercent)
+        assertEquals(200_000L, shared.snapshot?.timestampMs)
     }
 
     private fun appRow(

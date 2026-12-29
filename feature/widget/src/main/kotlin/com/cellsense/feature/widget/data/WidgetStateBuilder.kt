@@ -1,5 +1,6 @@
 package com.cellsense.feature.widget.data
 
+import com.cellsense.core.common.math.HistoricalDrainRateCalculator
 import com.cellsense.core.common.math.LttbDownsampler
 import com.cellsense.core.common.math.RateAndLifeEstimator
 import com.cellsense.core.domain.repository.BatteryHardwareSource
@@ -35,32 +36,41 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import kotlin.math.abs
 
+data class SharedWidgetTelemetry(
+    val snapshot: BatterySnapshot?,
+    val prefs: UserPreferences,
+    val samples: List<TelemetrySample>,
+    val health: HealthSummary?,
+    val latestCharging: ChargingSession?,
+    val latestDischarge: DischargeSession?,
+    val recentDischarges: List<DischargeSession>,
+    val hasUsagePermission: Boolean,
+    val todayApps: List<AppUsageDrain>,
+    val loadedAtMs: Long,
+)
+
 object WidgetStateBuilder {
 
     const val STALE_THRESHOLD_MS = 5 * 60_000L
     private const val MAX_SPARKLINE_POINTS = 64
 
-    suspend fun loadState(
+    suspend fun loadSharedTelemetry(
         telemetryRepository: BatteryTelemetryRepository,
         hardwareSource: BatteryHardwareSource,
         sessionRepository: SessionRepository,
         usageRepository: UsageRepository,
         settingsRepository: SettingsRepository,
-        config: WidgetInstanceConfig,
-        defaultFooterMode: WidgetDashboardFooterMode,
-        isSystemDark: Boolean,
-        forceFreshSnapshot: Boolean = false,
+        prefetchedSnapshot: BatterySnapshot? = null,
         nowMs: Long = System.currentTimeMillis(),
         todayEpochDay: Long = LocalDate.now().toEpochDay(),
-    ): WidgetUiState {
+    ): SharedWidgetTelemetry {
         val prefs = runCatching { settingsRepository.userPreferences.first() }
             .getOrDefault(UserPreferences())
-        val snapshot = if (forceFreshSnapshot || telemetryRepository.currentSnapshot == null) {
-            runCatching { hardwareSource.readCurrentSnapshot() }.getOrNull()
-                ?: telemetryRepository.currentSnapshot
-        } else {
-            telemetryRepository.currentSnapshot
-        }
+        // Always prefer a fresh hardware read because OfflineFirstBatteryRepository.currentSnapshot
+        // is only updated while an in-app UI subscriber is collecting liveSnapshot.
+        val snapshot = prefetchedSnapshot
+            ?: runCatching { hardwareSource.readCurrentSnapshot() }.getOrNull()
+            ?: telemetryRepository.currentSnapshot
 
         val samples = runCatching {
             telemetryRepository.observeSamples(TimeRange.SIX_HOURS).first()
@@ -79,12 +89,9 @@ object WidgetStateBuilder {
             emptyList()
         }
 
-        return buildState(
+        return SharedWidgetTelemetry(
             snapshot = snapshot,
             prefs = prefs,
-            config = config,
-            defaultFooterMode = defaultFooterMode,
-            isSystemDark = isSystemDark,
             samples = samples,
             health = health,
             latestCharging = latestCharging,
@@ -92,6 +99,58 @@ object WidgetStateBuilder {
             recentDischarges = recentDischarges,
             hasUsagePermission = hasUsagePermission,
             todayApps = todayApps,
+            loadedAtMs = nowMs,
+        )
+    }
+
+    fun buildFromShared(
+        shared: SharedWidgetTelemetry,
+        config: WidgetInstanceConfig,
+        defaultFooterMode: WidgetDashboardFooterMode,
+        isSystemDark: Boolean,
+        nowMs: Long = shared.loadedAtMs,
+    ): WidgetUiState = buildState(
+        snapshot = shared.snapshot,
+        prefs = shared.prefs,
+        config = config,
+        defaultFooterMode = defaultFooterMode,
+        isSystemDark = isSystemDark,
+        samples = shared.samples,
+        health = shared.health,
+        latestCharging = shared.latestCharging,
+        latestDischarge = shared.latestDischarge,
+        recentDischarges = shared.recentDischarges,
+        hasUsagePermission = shared.hasUsagePermission,
+        todayApps = shared.todayApps,
+        nowMs = nowMs,
+    )
+
+    suspend fun loadState(
+        telemetryRepository: BatteryTelemetryRepository,
+        hardwareSource: BatteryHardwareSource,
+        sessionRepository: SessionRepository,
+        usageRepository: UsageRepository,
+        settingsRepository: SettingsRepository,
+        config: WidgetInstanceConfig,
+        defaultFooterMode: WidgetDashboardFooterMode,
+        isSystemDark: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        todayEpochDay: Long = LocalDate.now().toEpochDay(),
+    ): WidgetUiState {
+        val shared = loadSharedTelemetry(
+            telemetryRepository = telemetryRepository,
+            hardwareSource = hardwareSource,
+            sessionRepository = sessionRepository,
+            usageRepository = usageRepository,
+            settingsRepository = settingsRepository,
+            nowMs = nowMs,
+            todayEpochDay = todayEpochDay,
+        )
+        return buildFromShared(
+            shared = shared,
+            config = config,
+            defaultFooterMode = defaultFooterMode,
+            isSystemDark = isSystemDark,
             nowMs = nowMs,
         )
     }
@@ -132,7 +191,7 @@ object WidgetStateBuilder {
         val ageMs = (nowMs - safeSnap.timestampMs).coerceAtLeast(0L)
         val isStale = !prefs.isBackgroundMonitorEnabled || ageMs > STALE_THRESHOLD_MS
 
-        val (histOnHr, histOffHr) = computeHistoricalDrainRates(recentDischarges)
+        val historicalRates = HistoricalDrainRateCalculator.compute(recentDischarges)
         val effectiveCapacityMah = health?.estimatedCapacityMah
             ?: prefs.calibration.estimationCapacityMah
         val rate = RateAndLifeEstimator.estimate(
@@ -142,8 +201,8 @@ object WidgetStateBuilder {
             effectiveCapacityMah = effectiveCapacityMah,
             systemChargeTimeRemainingMs = safeSnap.systemChargeTimeRemainingMs,
             recentSamples = samples.takeLast(60),
-            historicalScreenOnDrainPctPerHr = histOnHr,
-            historicalScreenOffDrainPctPerHr = histOffHr,
+            historicalScreenOnDrainPctPerHr = historicalRates.screenOnPctPerHr,
+            historicalScreenOffDrainPctPerHr = historicalRates.screenOffPctPerHr,
         )
 
         val trendPoints = buildSparkPoints(samples)
@@ -248,28 +307,6 @@ object WidgetStateBuilder {
                 isCharging = sample.status == ChargeStatus.CHARGING || sample.status == ChargeStatus.FULL,
             )
         }
-    }
-
-    private fun computeHistoricalDrainRates(
-        recentDischarges: List<DischargeSession>,
-    ): Pair<Double, Double> {
-        var onHours = 0.0
-        var onDrop = 0.0
-        var offHours = 0.0
-        var offDrop = 0.0
-        recentDischarges.forEach { session ->
-            if (session.screenOnDurationMs >= 300_000L && session.screenOnDropPct > 0) {
-                onHours += session.screenOnDurationMs / 3_600_000.0
-                onDrop += session.screenOnDropPct
-            }
-            if (session.screenOffDurationMs >= 600_000L && session.screenOffDropPct > 0) {
-                offHours += session.screenOffDurationMs / 3_600_000.0
-                offDrop += session.screenOffDropPct
-            }
-        }
-        val onRate = if (onHours > 0.1) (onDrop / onHours).coerceIn(2.0, 40.0) else 10.0
-        val offRate = if (offHours > 0.2) (offDrop / offHours).coerceIn(0.4, 8.0) else 1.5
-        return onRate to offRate
     }
 
     fun samplePreviewState(
