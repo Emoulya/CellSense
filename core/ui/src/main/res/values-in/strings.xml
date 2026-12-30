@@ -294,7 +294,7 @@
     <string name="app_detail_on_charger_fg">Durasi tercolok daya</string>
     <string name="app_detail_screen_off_duration">Durasi layar mati</string>
     <string name="app_detail_day_drain_share">Porsi kuras harian</string>
-    <string name="app_detail_outlier_notice">Pembacaan anomali (&gt; 1.500 mA) dikecualikan dari estimasi baterai &amp; laju kuras aktif.</string>
+    <string name="app_detail_outlier_notice">Pembacaan anomali (&gt; %1$s) — nilai terukur tetap ditampilkan, namun dikecualikan dari penskalaan estimasi &amp; laju kuras aktif.</string>
     <string name="app_detail_edu_title">Cara metrik ini dihitung</string>
     <string name="app_detail_edu_body">Waktu layar dan Dibuka menghitung jendela foreground aktif tanpa kunci dari UsageEvents sistem (jeda di bawah 5 detik tetap digabung). Est. baterai menskalakan arus baterai terukur ke total durasi aktif saat sebagian dipakai di charger, dan Kuras saat aktif memerlukan minimal 5 menit pengukuran di baterai.</string>
 

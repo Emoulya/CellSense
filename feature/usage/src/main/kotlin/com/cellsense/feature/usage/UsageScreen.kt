@@ -497,21 +497,29 @@ private fun AppUsageBreakdownCard(
 
     val isStandbyBucket = row.bucketKind == UsageBucketKind.SCREEN_OFF_STANDBY
     val durationText = TelemetryFormatters.formatUsageDurationMillis(row.foregroundMs)
-    val effectiveMah = if (row.isEstimated) row.estimatedMah else row.measuredMah
-    val hasDisplayMah = !row.isOutlier && effectiveMah > 0
+    val effectiveMah = when {
+        row.isOutlier -> row.measuredMah
+        row.isEstimated -> row.estimatedMah
+        else -> row.measuredMah
+    }
+    val hasDisplayMah = effectiveMah > 0
     val formattedMah = if (hasDisplayMah) {
         TelemetryFormatters.formatCapacityMah(effectiveMah)
     } else {
         stringResource(UiR.string.not_available)
     }
     val measuredMahText = TelemetryFormatters.formatCapacityMah(row.measuredMah)
+    val outlierBadge = stringResource(UiR.string.usage_outlier_badge)
 
     val subtitle = when {
         isStandbyBucket -> stringResource(UiR.string.usage_standby_meta)
-        row.isOutlier -> if (row.screenSharePercent > 0) {
-            stringResource(UiR.string.usage_app_share_meta, durationText, row.screenSharePercent)
-        } else {
-            durationText
+        row.isOutlier -> {
+            val base = if (row.screenSharePercent > 0) {
+                stringResource(UiR.string.usage_app_share_meta, durationText, row.screenSharePercent)
+            } else {
+                durationText
+            }
+            "$outlierBadge · $base"
         }
         sortMode == UsageSortMode.BY_TIME && hasDisplayMah -> {
             val mahLabel = if (row.isEstimated) {
@@ -531,8 +539,8 @@ private fun AppUsageBreakdownCard(
     }
 
     val primaryReadout = when {
-        row.isOutlier && sortMode == UsageSortMode.BY_BATTERY -> stringResource(UiR.string.usage_outlier_badge)
         sortMode == UsageSortMode.BY_TIME && !isStandbyBucket -> durationText
+        row.isOutlier && !hasDisplayMah -> outlierBadge
         row.isEstimated && hasDisplayMah -> stringResource(UiR.string.usage_est_prefix, formattedMah)
         else -> formattedMah
     }
@@ -647,7 +655,7 @@ private fun AppUsageBreakdownCard(
                 .clip(CellSenseTheme.shapes.pill)
                 .background(colors.outline),
         ) {
-            if (row.progressFraction > 0f && !row.isOutlier) {
+            if (row.progressFraction > 0f) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(row.progressFraction.coerceIn(0.02f, 1f))

@@ -53,6 +53,7 @@ import com.cellsense.core.designsystem.components.LabSurfaceCard
 import com.cellsense.core.designsystem.components.SegmentedPillBar
 import com.cellsense.core.designsystem.theme.CellSenseTheme
 import com.cellsense.core.designsystem.theme.CellSenseThemeMode
+import com.cellsense.core.model.UsageAttributionLimits
 import com.cellsense.core.model.UsageBucketKind
 import com.cellsense.core.ui.accessibility.sectionHeading
 import com.cellsense.core.ui.format.TelemetryFormatters
@@ -153,8 +154,16 @@ fun AppUsageDetailScreen(
         state.activeScopeCaption.ifBlank { stringResource(UiR.string.usage_today) }
     }
 
-    val effectiveMah = if (state.isEstimated) state.estimatedMah else state.measuredMah
-    val hasDisplayMah = !state.isOutlier && effectiveMah > 0
+    val effectiveMah = when {
+        state.isOutlier -> state.measuredMah
+        state.isEstimated -> state.estimatedMah
+        else -> state.measuredMah
+    }
+    val hasDisplayMah = effectiveMah > 0
+    val outlierLimitLabel = TelemetryFormatters.formatCurrentMa(
+        UsageAttributionLimits.OUTLIER_MAX_SCREEN_ON_MA.toInt(),
+        signed = false,
+    )
 
     Column(
         modifier = modifier
@@ -208,12 +217,12 @@ fun AppUsageDetailScreen(
             stringResource(UiR.string.not_available)
         }
         val batteryText = when {
-            state.isOutlier -> stringResource(UiR.string.usage_outlier_badge)
+            state.isOutlier && !hasDisplayMah -> stringResource(UiR.string.usage_outlier_badge)
             hasDisplayMah && state.isEstimated -> stringResource(UiR.string.usage_est_prefix, formattedMah)
             else -> formattedMah
         }
         val batterySubtitle = when {
-            state.isOutlier -> "> 1,500 mA"
+            state.isOutlier -> "${stringResource(UiR.string.usage_outlier_badge)} · > $outlierLimitLabel"
             state.isEstimated && state.measuredMah > 0 -> stringResource(
                 UiR.string.app_detail_measured_only,
                 TelemetryFormatters.formatCapacityMah(state.measuredMah, includeUnit = false),
@@ -252,7 +261,7 @@ fun AppUsageDetailScreen(
 
         if (state.isOutlier) {
             LabBannerCard(
-                text = stringResource(UiR.string.app_detail_outlier_notice),
+                text = stringResource(UiR.string.app_detail_outlier_notice, outlierLimitLabel),
                 icon = CellSenseIcons.Outlined.WarningAmber,
                 accentColor = colors.negative,
                 isMultiline = true,
@@ -599,7 +608,13 @@ private fun AppDetailDrainRateCard(
         }
         AppDrainRateStatus.CALIBRATING -> stringResource(UiR.string.app_detail_drain_calibrating)
         AppDrainRateStatus.CHARGER_ONLY -> stringResource(UiR.string.app_detail_drain_no_battery)
-        AppDrainRateStatus.OUTLIER -> stringResource(UiR.string.app_detail_outlier_notice)
+        AppDrainRateStatus.OUTLIER -> stringResource(
+            UiR.string.app_detail_outlier_notice,
+            TelemetryFormatters.formatCurrentMa(
+                UsageAttributionLimits.OUTLIER_MAX_SCREEN_ON_MA.toInt(),
+                signed = false,
+            ),
+        )
     }
 
     LabSurfaceCard(

@@ -294,7 +294,7 @@
     <string name="app_detail_on_charger_fg">Time on charger</string>
     <string name="app_detail_screen_off_duration">Screen-off duration</string>
     <string name="app_detail_day_drain_share">Share of day drain</string>
-    <string name="app_detail_outlier_notice">Anomalous reading (&gt; 1,500 mA) excluded from estimated battery and active drain rate.</string>
+    <string name="app_detail_outlier_notice">Anomalous reading (&gt; %1$s) — measured value is shown above, but excluded from estimation scaling and active drain rate.</string>
     <string name="app_detail_edu_title">How these metrics are measured</string>
     <string name="app_detail_edu_body">Screen time and Opened count continuous unlocked foreground windows from system UsageEvents (re-entries under 5 s stay grouped). Est. battery scales measured battery draw to total active time when partially used on a charger, and Drain in use requires at least 5 minutes measured on battery.</string>
 
