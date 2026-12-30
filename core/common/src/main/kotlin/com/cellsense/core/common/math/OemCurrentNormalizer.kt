@@ -87,12 +87,10 @@ object OemCurrentNormalizer {
         levelPercent: Int,
         rememberedMilliampsQuirk: Boolean,
     ): Pair<Boolean, Boolean> {
-        // Check FULL / high-SoC trickle guard FIRST so a legitimate low trickle reading
-        // near 100% can never falsely trigger or inherit the 1000x mA-as-uA multiplier.
-        if (status == ChargeStatus.FULL || (status == ChargeStatus.CHARGING && levelPercent >= 97)) {
-            return false to false
-        }
-        if (coulombDeltaReferenceUa != null && abs(coulombDeltaReferenceUa) > 80_000L && absRaw in 5L..10_000L) {
+        // Near-full trickle currents can skew Coulomb ratios, so block ONLY the Coulomb proof
+        // latch while keeping remembered/OEM mA scaling active through 97%–100%.
+        val isNearFull = status == ChargeStatus.FULL || (status == ChargeStatus.CHARGING && levelPercent >= 97)
+        if (!isNearFull && coulombDeltaReferenceUa != null && abs(coulombDeltaReferenceUa) > 80_000L && absRaw in 5L..10_000L) {
             val ratio = abs(coulombDeltaReferenceUa).toDouble() / absRaw.toDouble()
             if (ratio > 200.0) return true to true
         }

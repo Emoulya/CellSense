@@ -162,6 +162,7 @@ class SessionStateMachine(
                 else -> 0.0
             }
 
+            val isChargingPowerActive = snapshot.status == ChargeStatus.CHARGING
             val currentCharging = activeCharging
             val updatedCharging = if (currentCharging == null) {
                 fullHealthRecordedForSession = false
@@ -173,8 +174,8 @@ class SessionStateMachine(
                     startChargeCounterUah = snapshot.chargeCounterUah,
                     endChargeCounterUah = snapshot.chargeCounterUah,
                     integratedMah = 0.0,
-                    avgPowerWatts = curPowerW,
-                    peakPowerWatts = curPowerW,
+                    avgPowerWatts = if (isChargingPowerActive) curPowerW else 0.0,
+                    peakPowerWatts = if (isChargingPowerActive) curPowerW else 0.0,
                     peakPowerLevelPct = snapshot.levelPercent,
                     maxTempC = curTempC,
                     peakTempLevelPct = snapshot.levelPercent,
@@ -189,17 +190,18 @@ class SessionStateMachine(
                 } else {
                     currentCharging.durationMs
                 }
-                val addedWeightMs = if (isNormalStep) dtMs else 0L
-                val stepAvgPower = if (prev != null && isNormalStep && prev.isActivelyCharging) {
+                // Exclude time spent idle at FULL so hours sitting at 100% never dilute charging power.
+                val addedWeightMs = if (isNormalStep && isChargingPowerActive) dtMs else 0L
+                val stepAvgPower = if (prev != null && isNormalStep && prev.status == ChargeStatus.CHARGING) {
                     (abs(prev.powerWatts).toDouble() + curPowerW) / 2.0
                 } else {
                     curPowerW
                 }
                 val newWeightMs = prevWeightMs + addedWeightMs
-                val newAvgPower = if (newWeightMs > 0L) {
+                val newAvgPower = if (addedWeightMs > 0L && newWeightMs > 0L) {
                     ((currentCharging.avgPowerWatts * prevWeightMs) + (stepAvgPower * addedWeightMs)) / newWeightMs
                 } else {
-                    curPowerW
+                    currentCharging.avgPowerWatts
                 }
 
                 val newPeakPower = if (curPowerW >= currentCharging.peakPowerWatts) curPowerW else currentCharging.peakPowerWatts
@@ -350,25 +352,39 @@ class SessionStateMachine(
             )
         } else {
             // Plugged-in idle (e.g. NOT_CHARGING at an 80% charge limit) or unknown status:
-            // never count wall-powered time as battery discharge.
+            // close active discharge so wall-powered hours never dilute drain rate, while still
+            // passing monitored time with zero drain so screen-on usage isn't lost.
             if (snapshot.pluggedType == PluggedType.NONE) {
                 suppressChargingUntilDisconnect = false
+            }
+            val shouldCloseDischarge = snapshot.pluggedType != PluggedType.NONE ||
+                snapshot.status == ChargeStatus.NOT_CHARGING
+            val closedDischarge = if (shouldCloseDischarge) {
+                activeDischarge?.let { ongoing ->
+                    ongoing.copy(
+                        endTimeMs = snapshot.timestampMs,
+                        isOngoing = false,
+                    ).also { activeDischarge = null }
+                }
+            } else {
+                null
             }
             val (closedCharging, healthFromClosed) = closeActiveChargingIfPresent(
                 snapshot = snapshot,
                 calibration = calibration,
             )
+            val monitoredMs = if (isNormalStep) dtMs else 0L
             return TransitionResult(
                 closedChargingSession = closedCharging ?: staleClosedCharging,
-                closedDischargeSession = staleClosedDischarge,
+                closedDischargeSession = closedDischarge ?: staleClosedDischarge,
                 healthMeasurement = healthFromClosed ?: staleHealthMeasurement,
                 intervalDrainMah = 0.0,
-                intervalDeltaMs = 0L,
-                intervalStartMs = snapshot.timestampMs,
+                intervalDeltaMs = monitoredMs,
+                intervalStartMs = intervalStartMs,
                 intervalEndMs = snapshot.timestampMs,
                 wasScreenOn = wasScreenOn,
                 isDrainMeasured = false,
-                monitoredDeltaMs = 0L,
+                monitoredDeltaMs = monitoredMs,
             )
         }
     }

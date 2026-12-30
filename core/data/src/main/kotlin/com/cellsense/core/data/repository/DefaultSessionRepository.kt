@@ -252,16 +252,17 @@ class DefaultSessionRepository internal constructor(
     }
 
     override suspend fun closeOngoingSessions(endTimeMs: Long): Unit = withContext(ioDispatcher) {
-        sessionDao.getOngoingChargingSession()?.let { ongoing ->
-            sessionDao.updateChargingSession(
+        sessionDao.getOngoingChargingSession()?.toDomain()?.let { ongoing ->
+            // Route through saveChargingSession so accumulated cycle mAh is recorded once.
+            saveChargingSession(
                 ongoing.copy(
                     isOngoing = false,
                     endTimeMs = maxOf(ongoing.endTimeMs, endTimeMs),
                 ),
             )
         }
-        sessionDao.getOngoingDischargeSession()?.let { ongoing ->
-            sessionDao.updateDischargeSession(
+        sessionDao.getOngoingDischargeSession()?.toDomain()?.let { ongoing ->
+            saveDischargeSession(
                 ongoing.copy(
                     isOngoing = false,
                     endTimeMs = maxOf(ongoing.endTimeMs, endTimeMs),

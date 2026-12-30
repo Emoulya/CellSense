@@ -20,6 +20,7 @@ class TelemetryWriteBufferTest {
         level: Int = 70,
         status: ChargeStatus = ChargeStatus.DISCHARGING,
         isScreenOn: Boolean = true,
+        elapsedRealtimeMs: Long = 0L,
     ) = BatterySnapshot(
         timestampMs = ts,
         levelPercent = level,
@@ -37,6 +38,7 @@ class TelemetryWriteBufferTest {
         hardwareCycleCount = null,
         systemChargeTimeRemainingMs = null,
         isScreenOn = isScreenOn,
+        elapsedRealtimeMs = elapsedRealtimeMs,
     )
 
     @Test
@@ -100,5 +102,37 @@ class TelemetryWriteBufferTest {
         shouldFail = false
         buffer.append(snapshot(ts = t0 + 5_000L, level = 79), forceFlush = true)
         assertEquals(listOf(t0, t0 + 5_000L), persisted.map { it.timestampMs })
+    }
+
+    @Test
+    fun `monotonic elapsedRealtime drives dedup and flush even when wall clock rolls back`() = runTest {
+        val persisted = mutableListOf<TelemetrySample>()
+        val repo = mockk<BatteryTelemetryRepository>(relaxed = true) {
+            coEvery { persistSamples(any()) } answers {
+                persisted += firstArg<List<TelemetrySample>>()
+            }
+        }
+        var monotonicNow = 10_000L
+        val buffer = TelemetryWriteBuffer(
+            telemetryRepository = repo,
+            monotonicClockMs = { monotonicNow },
+            wallClockMs = { 0L },
+        )
+
+        // First sample flushes immediately (initial lastFlushClockMs == 0)
+        buffer.append(snapshot(ts = 1_000_000L, elapsedRealtimeMs = 10_000L))
+        assertEquals(1, persisted.size)
+
+        // Buffer is empty after flush so 12s starts the new batch; 14s (+2s) is deduplicated
+        // even though the wall clock jumped backward by 10 minutes.
+        buffer.append(snapshot(ts = 400_000L, elapsedRealtimeMs = 12_000L))
+        buffer.append(snapshot(ts = 399_000L, elapsedRealtimeMs = 14_000L))
+        assertEquals(1, persisted.size)
+
+        // Monotonic hits +30s from last flush -> flushes cleanly with [12s, 40s]
+        monotonicNow = 40_000L
+        buffer.append(snapshot(ts = 390_000L, elapsedRealtimeMs = 40_000L))
+        assertEquals(3, persisted.size)
+        assertEquals(listOf(1_000_000L, 400_000L, 390_000L), persisted.map { it.timestampMs })
     }
 }

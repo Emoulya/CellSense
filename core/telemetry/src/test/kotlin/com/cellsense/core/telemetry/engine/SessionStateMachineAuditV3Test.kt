@@ -7,6 +7,8 @@ import com.cellsense.core.model.DeviceCalibration
 import com.cellsense.core.model.PluggedType
 import com.cellsense.core.model.ThermalCondition
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -15,20 +17,60 @@ class SessionStateMachineAuditV3Test {
     private val cal = DeviceCalibration(detectedDesignCapacityMah = 5_000)
 
     @Test
-    fun `plugged not charging adds zero discharge session time or drop`() {
+    fun `plugged not charging closes active discharge and keeps monitored usage time with zero drain`() {
         val sm = SessionStateMachine()
+        // Establish an active battery discharge session first
+        sm.onSnapshot(
+            snap(ts = 1_000L, elapsed = 1_000L, level = 81, currentUa = -250_000L, status = ChargeStatus.DISCHARGING, plugged = PluggedType.NONE),
+            cal,
+        )
+        // Plug in above charge limit (NOT_CHARGING on AC)
         val res1 = sm.onSnapshot(
-            snap(ts = 1_000L, elapsed = 1_000L, level = 80, currentUa = 0L, status = ChargeStatus.NOT_CHARGING, plugged = PluggedType.AC),
+            snap(ts = 61_000L, elapsed = 61_000L, level = 80, currentUa = 0L, status = ChargeStatus.NOT_CHARGING, plugged = PluggedType.AC),
             cal,
         )
         val res2 = sm.onSnapshot(
-            snap(ts = 61_000L, elapsed = 61_000L, level = 79, currentUa = -50_000L, status = ChargeStatus.NOT_CHARGING, plugged = PluggedType.AC),
+            snap(ts = 121_000L, elapsed = 121_000L, level = 80, currentUa = -50_000L, status = ChargeStatus.NOT_CHARGING, plugged = PluggedType.AC),
             cal,
         )
+        assertNotNull(res1.closedDischargeSession)
+        assertFalse(res1.closedDischargeSession!!.isOngoing)
         assertNull(res1.updatedDischargeSession)
         assertNull(res2.updatedDischargeSession)
-        assertEquals(0L, res2.monitoredDeltaMs)
+        assertEquals(60_000L, res2.intervalDeltaMs)
+        assertEquals(60_000L, res2.monitoredDeltaMs)
+        assertFalse(res2.isDrainMeasured)
         assertEquals(0.0, res2.intervalDrainMah, 0.0001)
+    }
+
+    @Test
+    fun `time spent at FULL does not dilute average charging power`() {
+        val sm = SessionStateMachine()
+        var elapsed = 1_000L
+        // 1 hour of active charging at 20 W (12 steps of 5 min each)
+        sm.onSnapshot(
+            snap(ts = elapsed, elapsed = elapsed, level = 60, currentUa = 5_000_000L, powerMw = 20_000, status = ChargeStatus.CHARGING, plugged = PluggedType.AC),
+            cal,
+        )
+        repeat(12) {
+            elapsed += 300_000L
+            sm.onSnapshot(
+                snap(ts = elapsed, elapsed = elapsed, level = 99, currentUa = 5_000_000L, powerMw = 20_000, status = ChargeStatus.CHARGING, plugged = PluggedType.AC),
+                cal,
+            )
+        }
+        // Leave plugged at FULL (0 W) for 7 hours (84 steps of 5 min)
+        var lastResult: SessionStateMachine.TransitionResult? = null
+        repeat(84) {
+            elapsed += 300_000L
+            lastResult = sm.onSnapshot(
+                snap(ts = elapsed, elapsed = elapsed, level = 100, currentUa = 0L, powerMw = 0, status = ChargeStatus.FULL, plugged = PluggedType.AC),
+                cal,
+            )
+        }
+        val session = lastResult!!.updatedChargingSession!!
+        assertEquals(20.0, session.avgPowerWatts, 0.01)
+        assertEquals(3_600_000L, session.powerWeightedMs)
     }
 
     @Test

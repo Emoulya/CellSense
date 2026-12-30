@@ -242,4 +242,76 @@ class DefaultSessionRepositoryTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `closeOngoingSessions records accumulated cycle mAh once when closing active charging session`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { tempFolder.newFile("close_ongoing_cycles.preferences_pb") },
+        )
+        val prefs = PreferencesDataSource(dataStore)
+        prefs.setDetectedDesignCapacity(5_000)
+
+        val liveFlow = MutableStateFlow(
+            BatterySnapshot(
+                timestampMs = 500_000L,
+                levelPercent = 100,
+                voltageMv = 4_200,
+                rawCurrentUa = 0L,
+                normalizedCurrentUa = 0L,
+                powerMw = 0,
+                tempDeciC = 320,
+                chargeCounterUah = 5_000_000L,
+                energyCounterNwh = 0L,
+                status = ChargeStatus.DISCHARGING,
+                pluggedType = PluggedType.NONE,
+                healthCondition = ThermalCondition.GOOD,
+                technology = "Li-poly",
+                hardwareCycleCount = null,
+                systemChargeTimeRemainingMs = null,
+                isScreenOn = true,
+            ),
+        )
+        val telemetryRepo = mockk<BatteryTelemetryRepository> {
+            every { liveSnapshot } returns liveFlow
+        }
+        val repo = DefaultSessionRepository(
+            sessionDao = db.sessionDao(),
+            preferencesDataSource = prefs,
+            telemetryRepository = telemetryRepo,
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+        )
+
+        repo.saveChargingSession(
+            ChargingSession(
+                startTimeMs = 1_000L,
+                endTimeMs = 100_000L,
+                startLevelPct = 0,
+                endLevelPct = 100,
+                startChargeCounterUah = 500_000L,
+                endChargeCounterUah = 5_500_000L,
+                integratedMah = 5_000.0,
+                avgPowerWatts = 18.0,
+                peakPowerWatts = 22.0,
+                peakPowerLevelPct = 20,
+                maxTempC = 37.0,
+                peakTempLevelPct = 40,
+                pluggedType = PluggedType.AC,
+                isValidForHealth = true,
+                isOngoing = true,
+            ),
+        )
+
+        repo.closeOngoingSessions(endTimeMs = 120_000L)
+        repo.closeOngoingSessions(endTimeMs = 140_000L)
+        repo.clearChargeHistory()
+
+        repo.observeHealthSummary().test {
+            val summary = awaitItem()
+            assertEquals(1, summary.chargeCycles)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
