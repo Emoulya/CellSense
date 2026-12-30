@@ -159,4 +159,36 @@ class OemCurrentNormalizerTest {
         assertFalse(microampGuard.detectedMilliampsQuirk)
         assertEquals(-400_000L, microampGuard.currentUa)
     }
+
+    @Test
+    fun `near full keeps Samsung and remembered mA scaling while blocking new Coulomb proof`() {
+        val samsungNearFull = OemCurrentNormalizer.normalize(
+            rawCurrentNow = 1_500L,
+            voltageMv = 4_350,
+            status = ChargeStatus.CHARGING,
+            isScreenOn = true,
+            calibration = defaultCalibration,
+            coulombDeltaReferenceUa = 1_500_000L,
+            manufacturer = "samsung",
+            levelPercent = 98,
+        )
+        assertTrue(samsungNearFull.detectedMilliampsQuirk)
+        assertFalse(samsungNearFull.provedByCoulomb)
+        assertEquals(1_500_000L, samsungNearFull.currentUa)
+
+        val rememberedAtFull = OemCurrentNormalizer.normalize(
+            rawCurrentNow = 1_500L,
+            voltageMv = 4_350,
+            status = ChargeStatus.FULL,
+            isScreenOn = false,
+            calibration = defaultCalibration,
+            coulombDeltaReferenceUa = 1_500_000L,
+            manufacturer = "Xiaomi",
+            levelPercent = 100,
+            rememberedMilliampsQuirk = true,
+        )
+        assertTrue(rememberedAtFull.detectedMilliampsQuirk)
+        assertFalse(rememberedAtFull.provedByCoulomb)
+        assertEquals(1_500_000L, rememberedAtFull.currentUa)
+    }
 }

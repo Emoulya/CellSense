@@ -16,7 +16,20 @@ class SessionEnergyCalculatorTest {
     }
 
     @Test
-    fun `falls back to integratedMah when charge counter missing or reversed`() {
+    fun `falling charge counter clamps to zero instead of falling back to integratedMah`() {
+        assertEquals(
+            0.0,
+            SessionEnergyCalculator.chargedMah(
+                startChargeCounterUah = 3_000_000L,
+                endChargeCounterUah = 2_500_000L,
+                integratedMahFallback = 499.0,
+            ),
+            0.001,
+        )
+    }
+
+    @Test
+    fun `falls back to integratedMah when charge counter is missing or unchanged`() {
         assertEquals(
             820.0,
             SessionEnergyCalculator.chargedMah(
@@ -30,7 +43,7 @@ class SessionEnergyCalculatorTest {
             640.0,
             SessionEnergyCalculator.chargedMah(
                 startChargeCounterUah = 3_000_000L,
-                endChargeCounterUah = 2_900_000L,
+                endChargeCounterUah = 3_000_000L,
                 integratedMahFallback = 640.0,
             ),
             0.001,

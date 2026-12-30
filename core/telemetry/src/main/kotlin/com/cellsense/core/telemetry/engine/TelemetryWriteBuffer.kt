@@ -1,5 +1,6 @@
 package com.cellsense.core.telemetry.engine
 
+import android.os.SystemClock
 import com.cellsense.core.domain.repository.BatteryTelemetryRepository
 import com.cellsense.core.model.BatterySnapshot
 import com.cellsense.core.model.TelemetrySample
@@ -14,12 +15,25 @@ import javax.inject.Singleton
  * to avoid waking flash storage every second.
  */
 @Singleton
-class TelemetryWriteBuffer @Inject constructor(
+class TelemetryWriteBuffer internal constructor(
     private val telemetryRepository: BatteryTelemetryRepository,
+    private val monotonicClockMs: () -> Long,
+    private val wallClockMs: () -> Long,
 ) {
+    @Inject
+    constructor(
+        telemetryRepository: BatteryTelemetryRepository,
+    ) : this(
+        telemetryRepository = telemetryRepository,
+        monotonicClockMs = { SystemClock.elapsedRealtime() },
+        wallClockMs = { System.currentTimeMillis() },
+    )
+
     private val mutex = Mutex()
     private val buffer = ArrayList<TelemetrySample>(MAX_BUFFER_SIZE)
-    private var lastFlushTimeMs = 0L
+    private var lastSampleClockMs = 0L
+    private var lastFlushClockMs = 0L
+    private var lastClockWasMonotonic = false
 
     suspend fun append(
         snapshot: BatterySnapshot,
@@ -36,27 +50,40 @@ class TelemetryWriteBuffer @Inject constructor(
             isScreenOn = snapshot.isScreenOn,
             resolutionTier = 0,
         )
+        val useMonotonic = snapshot.elapsedRealtimeMs > 0L
+        val clockMs = if (useMonotonic) snapshot.elapsedRealtimeMs else snapshot.timestampMs
 
         val toPersist: List<TelemetrySample>? = mutex.withLock {
+            if (lastClockWasMonotonic != useMonotonic) {
+                lastSampleClockMs = 0L
+                lastFlushClockMs = 0L
+                lastClockWasMonotonic = useMonotonic
+            }
+
             val last = buffer.lastOrNull()
-            // Deduplicate sub-3s idle duplicates unless state changed
+            val sampleDeltaMs = clockMs - lastSampleClockMs
+            // Deduplicate sub-4s idle duplicates unless state changed
             if (last == null ||
-                (snapshot.timestampMs - last.timestampMs) >= MIN_RECORD_INTERVAL_MS ||
+                lastSampleClockMs == 0L ||
+                sampleDeltaMs >= MIN_RECORD_INTERVAL_MS ||
+                sampleDeltaMs < 0L ||
                 last.levelPercent != sample.levelPercent ||
                 last.status != sample.status ||
                 last.isScreenOn != sample.isScreenOn
             ) {
                 buffer.add(sample)
+                lastSampleClockMs = clockMs
             }
 
+            val flushDeltaMs = clockMs - lastFlushClockMs
             val shouldFlush = forceFlush ||
                 buffer.size >= MAX_BUFFER_SIZE ||
-                (buffer.isNotEmpty() && (snapshot.timestampMs - lastFlushTimeMs) >= FLUSH_INTERVAL_MS)
+                (buffer.isNotEmpty() && (lastFlushClockMs == 0L || flushDeltaMs >= FLUSH_INTERVAL_MS || flushDeltaMs < 0L))
 
             if (shouldFlush) {
                 val copy = buffer.toList()
                 buffer.clear()
-                lastFlushTimeMs = snapshot.timestampMs
+                lastFlushClockMs = clockMs
                 copy
             } else {
                 null
@@ -73,7 +100,7 @@ class TelemetryWriteBuffer @Inject constructor(
             if (buffer.isEmpty()) return@withLock emptyList()
             val copy = buffer.toList()
             buffer.clear()
-            lastFlushTimeMs = System.currentTimeMillis()
+            lastFlushClockMs = if (lastClockWasMonotonic) monotonicClockMs() else wallClockMs()
             copy
         }
         if (toPersist.isNotEmpty()) {
