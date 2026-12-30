@@ -274,10 +274,16 @@ class HomeViewModel @Inject constructor(
         } else {
             ""
         }
-        val levelDelta = if (isCharging) {
-            (snapshot.levelPercent - (bundle.latestCharging?.startLevelPct ?: snapshot.levelPercent)).coerceAtLeast(0)
+        val effectiveEndLevelPct = if (isSessionLive) {
+            snapshot.levelPercent
         } else {
-            -((bundle.latestDischarge?.startLevelPct ?: snapshot.levelPercent) - snapshot.levelPercent).coerceAtLeast(0)
+            (if (isCharging) bundle.latestCharging?.endLevelPct else bundle.latestDischarge?.endLevelPct)
+                ?: snapshot.levelPercent
+        }
+        val levelDelta = if (isCharging) {
+            (effectiveEndLevelPct - (bundle.latestCharging?.startLevelPct ?: effectiveEndLevelPct)).coerceAtLeast(0)
+        } else {
+            -((bundle.latestDischarge?.startLevelPct ?: effectiveEndLevelPct) - effectiveEndLevelPct).coerceAtLeast(0)
         }
 
         val showBatteryAlert = prefs.isBackgroundMonitorEnabled &&

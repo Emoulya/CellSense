@@ -215,7 +215,7 @@ class UsageViewModel @Inject constructor(
             ?: 1L
 
         val allAppRows = feed.apps.map { app ->
-            val displayMah = if (app.isOutlier) 0.0 else maxOf(app.estimatedMah, app.measuredMah)
+            val displayMah = if (app.isOutlier) app.measuredMah else maxOf(app.estimatedMah, app.measuredMah)
             val fraction = when (sortMode) {
                 UsageSortMode.BY_BATTERY -> if (displayMah > 0.0) {
                     (displayMah / maxMah).toFloat().coerceIn(0.03f, 1f)
